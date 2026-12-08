@@ -70,10 +70,10 @@ export interface PageDialog {
   type: DialogType;
   /** The text the page put in the dialog. Empty for a beforeunload in Chromium. */
   message: string;
-  /** The text typed into a prompt. Null for the other types. */
+  /** The text typed into an accepted prompt. Null otherwise. */
   answer: string | null;
   accepted: boolean;
-  /** Why the driver answered this way, when the policy failed. Null otherwise. */
+  /** Why the driver could not answer as asked. Null when the answer went through. */
   note: string | null;
 }
 
