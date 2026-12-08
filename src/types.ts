@@ -41,6 +41,8 @@ export interface Observation {
   menu: MenuItem[];
   /** Text from alert and status regions on the page. */
   messages: string[];
+  /** Dialogs the page asked since the previous observation, with the answer given. */
+  dialogs: PageDialog[];
   /** The same fingerprint twice means the page did not change. */
   fingerprint: string;
 }
@@ -60,6 +62,40 @@ export type Action =
   | { kind: "done"; reason: string }
   | { kind: "blocked"; reason: string }
   | { kind: "human-input"; ask: string };
+
+export type DialogType = "alert" | "confirm" | "prompt" | "beforeunload";
+
+/** A native page dialog the driver answered, kept so the step log and the next observation show it. */
+export interface PageDialog {
+  type: DialogType;
+  /** The text the page put in the dialog. Empty for a beforeunload in Chromium. */
+  message: string;
+  /** The text typed into a prompt. Null for the other types. */
+  answer: string | null;
+  accepted: boolean;
+  /** Why the driver answered this way, when the policy failed. Null otherwise. */
+  note: string | null;
+}
+
+/** A dialog as the driver's policy sees it, before it is answered. */
+export interface DialogView {
+  type: DialogType;
+  message: string;
+  url: string;
+}
+
+/** How the driver answers one dialog. Without a policy the driver accepts. */
+export interface DialogAnswer {
+  accept: boolean;
+  /** Text for a prompt. Empty when the policy leaves it out. */
+  text?: string;
+  /** Why this answer was chosen, when something went wrong. */
+  note?: string;
+}
+
+export interface DialogPolicy {
+  answer(dialog: DialogView): Promise<DialogAnswer>;
+}
 
 export type Outcome = "done" | "blocked" | "needs-human-input" | "paused" | "max-steps" | "error";
 

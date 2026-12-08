@@ -38,6 +38,8 @@ agents faster and cheaper by about ten times.
   pauses before an irreversible action, and step and cost caps stop a run.
   The step log masks typed values (ADR 0009). The service sets the gate and
   the allowlist for each run
+- Native page dialogs are accepted and logged. An irreversible confirm or
+  prompt asks the gate first, and a denied dialog is dismissed
 - `npm run service` starts the driver service, and `npm run --silent cli --`
   talks to it (see below)
 

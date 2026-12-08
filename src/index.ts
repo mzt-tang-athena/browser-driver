@@ -74,8 +74,8 @@ async function main(): Promise<void> {
   try {
     const page = await browser.newPage();
     const fixture = new URL("../fixtures/latte.html", import.meta.url).href;
-    await page.goto(fixture, { waitUntil: "load" });
     const driver = new PlaywrightDriver(page);
+    await page.goto(fixture, { waitUntil: "load" });
 
     console.log(`goal: ${GOAL}`);
     console.log(reflexNote);

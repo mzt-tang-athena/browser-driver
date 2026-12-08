@@ -244,6 +244,7 @@ describe("the driver service", () => {
         await gate;
       },
       settle: async () => undefined,
+      setDialogPolicy: () => undefined,
     };
     const { post, get } = await start({
       driver: () => driver,
@@ -303,6 +304,7 @@ describe("the driver service", () => {
       observe: async () => startPage,
       execute: async () => gate,
       settle: async () => undefined,
+      setDialogPolicy: () => undefined,
     };
     const { post, get } = await start({
       driver: () => driver,

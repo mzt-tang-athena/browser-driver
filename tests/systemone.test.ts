@@ -13,6 +13,7 @@ const observation: Observation = {
   elements: [{ ref: "e1", role: "button", name: "Go", kind: "click", options: [], value: null, url: null, disabled: false, checked: null }],
   menu: [{ id: "e1", label: 'click button "Go"', ref: "e1", role: "button" }],
   messages: [],
+  dialogs: [],
   fingerprint: "abc",
 };
 
