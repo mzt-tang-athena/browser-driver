@@ -38,8 +38,8 @@ agents faster and cheaper by about ten times.
   pauses before an irreversible action, and step and cost caps stop a run.
   The step log masks typed values (ADR 0009). The service sets the gate and
   the allowlist for each run
-- Native page dialogs are accepted and logged. An irreversible confirm or
-  prompt asks the gate first, and a denied dialog is dismissed
+- The driver accepts and logs native page dialogs. An irreversible confirm
+  or prompt asks the gate first, and a denial dismisses the dialog
 - `npm run service` starts the driver service, and `npm run --silent cli --`
   talks to it (see below)
 
@@ -157,7 +157,8 @@ service), and 0003 (reflex and planner roles). 0004 covers the event
 schema in the contracts repo. Read 0005 for the loop's ported limits and the
 human-input action. Read 0006 for where the live reflex runs. Read 0007
 for the eval shape and 0008 for the driver port. Read 0009 for the log
-masking rule, and 0010 for how the service keeps runs.
+masking rule, and 0010 for how the service keeps runs. Read 20261208 for
+how the driver answers native page dialogs.
 
 ## Related
 
