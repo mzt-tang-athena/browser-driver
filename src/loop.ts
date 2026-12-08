@@ -4,8 +4,8 @@
 
 import type { Driver } from "./driver/driver.ts";
 import { CONFIDENCE_THRESHOLD, DONE_PROBABILITY, IDLE_ANSWERS_PAUSE, MAX_STEPS, REPEAT_ESCALATE, REPEAT_PAUSE, REPEAT_WINDOW, STUCK_ESCALATE, STUCK_PAUSE, VERIFY_COOLDOWN_STEPS } from "./limits.ts";
-import { buildState } from "./state.ts";
-import type { Action, ApprovalRequest, BrowserAction, FieldOffer, NoulAnswer, Observation, PageElement, Planner, PlannerDecision, PlannerFill, ReflexDecision, ReflexProvider, RunResult, RunStats, StepRecord } from "./types.ts";
+import { buildState, describeDialogs } from "./state.ts";
+import type { Action, ApprovalRequest, BrowserAction, DialogAnswer, DialogView, FieldOffer, NoulAnswer, Observation, PageDialog, PageElement, Planner, PlannerDecision, PlannerFill, ReflexDecision, ReflexProvider, RunResult, RunStats, StepRecord } from "./types.ts";
 
 export interface LoopOptions {
   goal: string;
@@ -98,32 +98,43 @@ export class ReflexLoop {
   private challengedRepeat: string | null = null;
   private outcome: RunResult["outcome"] | null = null;
   private outcomeReason: string | null = null;
+  /** Dialogs the driver answered since the last logged record. */
+  private readonly pendingDialogs: PageDialog[] = [];
+  /** The action in flight, so a dialog it opens can ask the gate for it. */
+  private inFlight: { action: BrowserAction; fingerprint: string } | null = null;
 
   constructor(options: LoopOptions) {
     this.options = options;
   }
 
   async run(): Promise<RunResult> {
-    while (this.outcome === null) {
-      if (this.step >= (this.options.maxSteps ?? MAX_STEPS)) {
-        this.finish("max-steps", `Reached the step limit of ${this.options.maxSteps ?? MAX_STEPS}.`);
-        break;
+    this.options.driver.setDialogPolicy({ answer: (dialog) => this.answerDialog(dialog) });
+    try {
+      while (this.outcome === null) {
+        if (this.step >= (this.options.maxSteps ?? MAX_STEPS)) {
+          this.finish("max-steps", `Reached the step limit of ${this.options.maxSteps ?? MAX_STEPS}.`);
+          break;
+        }
+        if (this.options.costCapUsd != null && this.costTotal() >= this.options.costCapUsd) {
+          this.finish("paused", `Reached the cost cap of $${this.options.costCapUsd.toFixed(4)}.`);
+          break;
+        }
+        if (this.options.shouldStop?.()) {
+          this.finish("paused", "Stopped by the client.");
+          break;
+        }
+        try {
+          await this.takeStep();
+        } catch (error) {
+          this.finish("error", firstLine(error instanceof Error ? error.message : String(error)));
+        }
       }
-      if (this.options.costCapUsd != null && this.costTotal() >= this.options.costCapUsd) {
-        this.finish("paused", `Reached the cost cap of $${this.options.costCapUsd.toFixed(4)}.`);
-        break;
-      }
-      if (this.options.shouldStop?.()) {
-        this.finish("paused", "Stopped by the client.");
-        break;
-      }
-      try {
-        await this.takeStep();
-      } catch (error) {
-        this.finish("error", firstLine(error instanceof Error ? error.message : String(error)));
-      }
+      return { outcome: this.outcome as RunResult["outcome"], reason: this.outcomeReason, steps: this.steps, stats: this.stats };
+    } finally {
+      // A finished run keeps its browser for a client to inspect. A client action
+      // must not wait on this run's gate.
+      this.options.driver.setDialogPolicy(null);
     }
-    return { outcome: this.outcome as RunResult["outcome"], reason: this.outcomeReason, steps: this.steps, stats: this.stats };
   }
 
   private finish(outcome: RunResult["outcome"], reason: string): void {
@@ -133,11 +144,15 @@ export class ReflexLoop {
 
   // Every logged event gets its own record number. A verify or an idle answer can
   // share the current action step, so the step number alone is not unique.
-  private write(record: Omit<StepRecord, "seq">): void {
+  // Dialogs answered since the last record ride on this one, in its result line.
+  private write(record: Omit<StepRecord, "seq">): StepRecord {
+    const dialogs = this.pendingDialogs.splice(0);
+    const note = describeDialogs(dialogs);
     this.seq += 1;
-    const entry: StepRecord = { seq: this.seq, ...record };
+    const entry: StepRecord = { seq: this.seq, ...record, result: note ? `${record.result}; ${note}` : record.result };
     this.steps.push(entry);
     this.options.log.write(this.redact(entry));
+    return entry;
   }
 
   // The log keeps the run's shape but not the text the run typed. Typed values
@@ -178,6 +193,7 @@ export class ReflexLoop {
 
   private async takeStep(): Promise<void> {
     const observation = await this.options.driver.observe();
+    this.pendingDialogs.push(...observation.dialogs);
     if (!hostAllowed(observation.url, this.options.allowlist)) {
       this.finish("blocked", `The page is outside the allowlist: ${observation.url}`);
       return;
@@ -332,7 +348,7 @@ export class ReflexLoop {
   // Every idle answer is logged, so the step log shows the dead ends too.
   private idle(observation: Observation, decision: ReflexDecision | null, action: Action | null, text: string, note: string): void {
     this.idleAnswers += 1;
-    this.write({
+    const entry = this.write({
       step: this.step,
       kind: "idle",
       goal: this.options.goal,
@@ -351,7 +367,7 @@ export class ReflexLoop {
       pageAfter: { url: observation.url, title: observation.title, outline: observation.outline },
       ms: 0,
     });
-    this.history.push({ step: this.step, text, result: note });
+    this.history.push({ step: this.step, text: entry.text, result: entry.result });
     if (this.idleAnswers < IDLE_ANSWERS_PAUSE) return;
     this.finish("paused", `The planner gave ${this.idleAnswers} answers in a row that the agent could not run.`);
     this.idleAnswers = 0;
@@ -362,7 +378,7 @@ export class ReflexLoop {
     this.stats.planner.calls += 1;
     this.stats.planner.ms += answer.ms;
     this.stats.planner.costUsd += answer.costUsd ?? 0;
-    this.write({
+    const entry = this.write({
       step: this.step,
       kind: "verify",
       goal: this.options.goal,
@@ -386,11 +402,11 @@ export class ReflexLoop {
       return;
     }
     this.verifyCooldown = VERIFY_COOLDOWN_STEPS;
-    this.history.push({ step: this.step, text: "checked if the goal is reached", result: `not yet: ${answer.reason}` });
+    this.history.push({ step: this.step, text: entry.text, result: entry.result });
   }
 
   private finishWithRecord(observation: Observation, decision: ReflexDecision | null, action: Action, source: string, result: string, reason: string): void {
-    this.write({
+    const entry = this.write({
       step: this.step,
       kind: "action",
       goal: this.options.goal,
@@ -409,7 +425,7 @@ export class ReflexLoop {
       pageAfter: { url: observation.url, title: observation.title, outline: observation.outline },
       ms: 0,
     });
-    this.history.push({ step: this.step, text: describeAction(action), result });
+    this.history.push({ step: this.step, text: entry.text, result });
     this.finish(action.kind === "done" ? "done" : action.kind === "blocked" ? "blocked" : "needs-human-input", reason);
   }
 
@@ -487,6 +503,7 @@ export class ReflexLoop {
     this.step += 1;
     if (action.kind === "type") this.typedValues.add(action.text);
     let failure: string | null = null;
+    this.inFlight = { action, fingerprint: observation.fingerprint };
     try {
       await this.options.driver.execute(action);
     } catch (error) {
@@ -494,6 +511,8 @@ export class ReflexLoop {
     }
     await this.options.driver.settle();
     const after = await this.options.driver.observe();
+    this.inFlight = null;
+    this.pendingDialogs.push(...after.dialogs);
     const escaped = !hostAllowed(after.url, this.options.allowlist);
     const changed = after.fingerprint !== observation.fingerprint;
     const result = changed
@@ -517,7 +536,7 @@ export class ReflexLoop {
     if (repeats >= REPEAT_PAUSE) this.finish("paused", `The agent is looping: it did "${text}" ${repeats} times on ${observation.path}.`);
     else if (repeats >= REPEAT_ESCALATE) this.forcedReason ??= `"${text}" was done ${repeats} times on this page without reaching the goal. Do something different, or ask for human input.`;
 
-    this.write({
+    const entry = this.write({
       step: this.step,
       kind: "action",
       goal: this.options.goal,
@@ -536,9 +555,30 @@ export class ReflexLoop {
       pageAfter: { url: after.url, title: after.title, outline: after.outline },
       ms: Date.now() - started,
     });
-    this.history.push({ step: this.step, text, result });
+    this.history.push({ step: this.step, text: entry.text, result: entry.result });
     this.idleAnswers = 0;
     if (escaped) this.finish("blocked", `The action left the allowlist: ${after.url}`);
+  }
+
+  // Playwright pauses the page while a dialog is open, so a slow gate keeps the
+  // page paused, not broken. A gate failure dismisses, so the page never hangs.
+  private async answerDialog(dialog: DialogView): Promise<DialogAnswer> {
+    const gate = this.options.gate;
+    const irreversible = dialog.type === "confirm" || dialog.type === "prompt";
+    if (!gate || !this.inFlight || !irreversible || !IRREVERSIBLE.test(dialog.message)) return { accept: true };
+    try {
+      const approved = await gate.approve({
+        action: this.inFlight.action,
+        question: `Approve this dialog: ${dialog.type} "${dialog.message}"`,
+        // No model call: the dialog message itself matched the irreversible words.
+        probability: 1,
+        url: dialog.url,
+        fingerprint: this.inFlight.fingerprint,
+      });
+      return { accept: approved };
+    } catch (error) {
+      return { accept: false, note: `the approval gate failed: ${firstLine(error instanceof Error ? error.message : String(error))}` };
+    }
   }
 
   private trackNoul(answer: NoulAnswer): void {

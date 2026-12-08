@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Dialogs</title>
+</head>
+<body>
+  <h1>Native dialogs</h1>
+  <button id="delete">Delete item</button>
+  <button id="name">Ask name</button>
+  <button id="alert">Show alert</button>
+  <p id="status" role="status">ready</p>
+  <script>
+    const status = document.getElementById("status");
+    document.getElementById("delete").onclick = () => {
+      status.textContent = confirm("Delete this item?") ? "confirmed" : "cancelled";
+    };
+    document.getElementById("name").onclick = () => {
+      status.textContent = `name:${prompt("Your name?")}`;
+    };
+    document.getElementById("alert").onclick = () => {
+      alert("Saved.");
+      status.textContent = "alerted";
+    };
+    window.addEventListener("beforeunload", (event) => {
+      event.preventDefault();
+      event.returnValue = "Leave?";
+    });
+  </script>
+</body>
+</html>

@@ -17,6 +17,7 @@ const observation: Observation = {
   ],
   menu: [{ id: "e3", label: 'click button "Go"', ref: "e3", role: "button" }],
   messages: [],
+  dialogs: [],
   fingerprint: "abc",
 };
 

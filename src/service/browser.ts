@@ -23,8 +23,9 @@ export function createDriverFactory(options: BrowserOptions): DriverFactory {
       const context = await chromium.launchPersistentContext(dir, { headless, viewport: VIEWPORT });
       try {
         const page = context.pages()[0] ?? (await context.newPage());
+        const driver = new PlaywrightDriver(page);
         if (request.url) await page.goto(request.url, { waitUntil: "load" });
-        return { driver: new PlaywrightDriver(page), close: () => context.close() };
+        return { driver, close: () => context.close() };
       } catch (error) {
         await context.close();
         throw error;
@@ -34,8 +35,9 @@ export function createDriverFactory(options: BrowserOptions): DriverFactory {
     const browser = await chromium.launch({ headless });
     try {
       const page = await browser.newPage({ viewport: VIEWPORT });
+      const driver = new PlaywrightDriver(page);
       if (request.url) await page.goto(request.url, { waitUntil: "load" });
-      return { driver: new PlaywrightDriver(page), close: () => browser.close() };
+      return { driver, close: () => browser.close() };
     } catch (error) {
       await browser.close();
       throw error;

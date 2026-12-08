@@ -90,6 +90,7 @@ export async function observe(page: Page): Promise<Observation> {
     elements,
     menu,
     messages: messages(tree),
+    dialogs: [],
     fingerprint,
   };
 }

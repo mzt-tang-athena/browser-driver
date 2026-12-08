@@ -6,11 +6,23 @@ import type { Observation } from "./types.ts";
 
 const shorten = (text: string, size: number): string => (text.length > size ? `${text.slice(0, size)}…` : text);
 
+/** One line per dialog, so a model reads what the page asked and how it was answered. */
+export function describeDialogs(dialogs: Observation["dialogs"]): string {
+  return dialogs
+    .map((dialog) => {
+      const asked = `dialog ${dialog.type}${dialog.message ? ` ${JSON.stringify(dialog.message)}` : ""}`;
+      const answer = dialog.accepted ? (dialog.type === "prompt" ? `answered ${JSON.stringify(dialog.answer ?? "")}` : "accepted") : "dismissed";
+      return `${asked} ${answer}${dialog.note ? ` (${dialog.note})` : ""}`;
+    })
+    .join(", ");
+}
+
 /** Goal, page, recent actions. The page comes before the history. */
 export function buildState(goal: string, observation: Observation, recentSteps: string[]): string {
   const pageText = [
     `Page: ${observation.title || "(no title)"} | ${observation.path}`,
     observation.messages.length > 0 ? `Messages on the page:\n${observation.messages.map((message) => `- ${message}`).join("\n")}` : "",
+    observation.dialogs.length > 0 ? `Dialogs the page asked:\n${describeDialogs(observation.dialogs)}` : "",
     `Page outline ([eN] marks an element the agent can use):\n${observation.outline}`,
   ]
     .filter(Boolean)

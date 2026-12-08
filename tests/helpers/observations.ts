@@ -1,6 +1,6 @@
 // Builders for fake page observations in loop tests.
 
-import type { ElementKind, MenuItem, Observation, PageElement } from "../../src/types.ts";
+import type { DialogType, ElementKind, MenuItem, Observation, PageDialog, PageElement } from "../../src/types.ts";
 
 export const el = (ref: string, role: string, name: string, kind: ElementKind = "click", extra: Partial<PageElement> = {}): PageElement => ({
   ref,
@@ -30,6 +30,7 @@ export function observation(init: {
   elements?: PageElement[];
   menu?: MenuItem[];
   messages?: string[];
+  dialogs?: PageDialog[];
 }): Observation {
   const outline = init.outline ?? init.menu?.map((entry) => `${entry.id}: ${entry.label}`).join("\n") ?? "";
   const path = init.path ?? "/test";
@@ -42,6 +43,15 @@ export function observation(init: {
     elements: init.elements ?? [],
     menu: init.menu ?? [],
     messages: init.messages ?? [],
+    dialogs: init.dialogs ?? [],
     fingerprint: init.fingerprint,
   };
 }
+
+export const dialog = (type: DialogType, message: string, accepted = true, answer: string | null = null): PageDialog => ({
+  type,
+  message,
+  answer,
+  accepted,
+  note: null,
+});
