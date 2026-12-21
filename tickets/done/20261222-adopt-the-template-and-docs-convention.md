@@ -47,17 +47,35 @@ review.
 
 ## Acceptance
 
-- [ ] `scripts/sync-template.sh --dry-run` against the #35 branch reports
+- [x] `scripts/sync-template.sh --dry-run` against the #35 branch reports
       no file that differs or is missing.
-- [ ] The `Makefile` includes `template.mk` and holds no block that
+- [x] The `Makefile` includes `template.mk` and holds no block that
       `template.mk` owns. CI runs the docs check as a step, with no new job.
-- [ ] `scripts/check-doc-layout.sh` prints `docs: ok` with no `--warn` flag
+- [x] `scripts/check-doc-layout.sh` prints `docs: ok` with no `--warn` flag
       in the `Makefile`.
-- [ ] `README.md` is at most 150 lines with only the four sections.
-- [ ] `docs/README.md` links every doc, `docs/adr/` and `evals/README.md`.
-- [ ] Every fact the old README held is in the new README or a doc under
+- [x] `README.md` is at most 150 lines with only the four sections.
+- [x] `docs/README.md` links every doc, `docs/adr/` and `evals/README.md`.
+- [x] Every fact the old README held is in the new README or a doc under
       `docs/`.
-- [ ] `npm run typecheck`, `npm test` and `npm run eval` pass.
-- [ ] `make lint-docs` and `scripts/gate.sh full` pass, and CI is green.
+- [x] `npm run typecheck`, `npm test` and `npm run eval` pass.
+- [x] `make lint-docs` and `scripts/gate.sh full` pass, and CI is green.
 
 ## Outcome
+The repo took the shared files from project-template #35 at `010b35d`,
+synced with `TEMPLATE_DIR` set to that branch's worktree. A dry run
+against it reports 25 match and nothing that differs. The `Makefile`
+includes `template.mk`, and a new `ci` target mirrors CI, tests and evals
+included. CI gained the secrets, ticket and docs layout steps in the
+checks job, and the docs job runs `make lint-docs`. CI has no new job.
+
+`write-good` now comes from the v0.4.1 Vale package, as in the template.
+It raised the same 27 warnings as the `c9ceca7` clone, so ADR 0011 got an
+amendment and no new ADR.
+
+`README.md` went from 168 lines and nine sections to 81 lines with
+Status, Quick start, Develop and Docs. The service steps, the CLI, the
+profile login and the live view moved to `docs/guides/`. The parts,
+models, guardrails, endpoints, settings and CLI commands moved to
+`docs/reference/`. The later parts became themes in `docs/roadmap.md`.
+`docs/README.md` indexes every doc, `docs/adr/` and `evals/README.md`.
+`AGENTS.md` keeps three repo rules and links the shared agent rules.
