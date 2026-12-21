@@ -19,7 +19,7 @@ export interface StartRunRequest {
   allowlist?: string[];
   costCapUsd?: number;
   maxSteps?: number;
-  /** Show the browser window. Use with Xvfb and a VNC server (docs/live-view.md). */
+  /** Show the browser window. Use with Xvfb and a VNC server (docs/guides/live-view.md). */
   headed?: boolean;
 }
 

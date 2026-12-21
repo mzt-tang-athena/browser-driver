@@ -1,5 +1,5 @@
 // The real browser behind a run. A named profile keeps cookies and logins
-// between runs. Headed mode needs a display: Xvfb plus VNC (docs/live-view.md).
+// between runs. Headed mode needs a display: Xvfb plus VNC (docs/guides/live-view.md).
 
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";

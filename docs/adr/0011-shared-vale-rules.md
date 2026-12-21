@@ -50,8 +50,8 @@ the lint, so they stay until someone edits those files.
 The repo now takes its lint setup from project-template. `write-good`
 comes from its v0.4.1 release zip, which the `Packages` line in
 `.vale.ini` names. `scripts/sync-vale-packages.sh` fetches it in
-`make lint` and in CI. The clone at commit `c9ceca7` is gone, along with
-its flatten and filter steps. The reasoning is the template's ADR
+`make lint` and in CI. The repo dropped the clone at commit `c9ceca7`,
+with its flatten and filter steps. The reasoning is the template's ADR
 `20261120-write-good-as-a-vale-package`. On the day of the switch, both
 versions raised the same 27 warnings on this repo's docs.
 

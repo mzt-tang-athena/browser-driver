@@ -1,5 +1,5 @@
 // The service entry point: one process, one port, a bearer token, and a
-// running browser per run. Configure it from the environment (see README).
+// running browser per run. Configure it from the environment (see docs/reference/service.md).
 
 import { join } from "node:path";
 import { loadEnv } from "../env.ts";
