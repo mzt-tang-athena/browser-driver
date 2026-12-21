@@ -3,7 +3,7 @@ title: Adopt the template and the docs convention
 created: 2026-12-22
 priority: normal
 assignee: work-laptop
-pr:
+pr: 22
 depends: []
 ---
 
