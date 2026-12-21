@@ -5,9 +5,6 @@ Read `README.md`, then `docs/README.md`. Then read
 rules for any change that every home repo shares. project-template owns
 that file, so edit it only there.
 
-The ADRs in `docs/adr/` are the decision record. The tickets in
-`tickets/` are the work queue.
-
 ## Rules for this repo
 
 - The repo is public. Keep private host names, paths, tokens, and the

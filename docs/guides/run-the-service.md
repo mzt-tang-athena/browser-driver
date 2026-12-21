@@ -15,15 +15,18 @@ export BROWSER_DRIVER_TOKEN="$(openssl rand -hex 16)"
 npm run service
 ```
 
-In a worktree, `.env` sets this worktree's port. Point the CLI at it with
-`BROWSER_DRIVER_URL`.
+The service needs a model key, as [Architecture](../reference/architecture.md#models)
+explains. It listens on port 8787 by default. In a worktree, `.env` sets
+this worktree's own port. Set `BROWSER_DRIVER_URL` to the address the
+service prints, and use it below.
 
 ## Send a goal over HTTP
 
 ```sh
 # shell 2
 export BROWSER_DRIVER_TOKEN="<the same token>"
-curl -s -X POST http://127.0.0.1:8787/runs \
+export BROWSER_DRIVER_URL="http://127.0.0.1:8787"
+curl -s -X POST "$BROWSER_DRIVER_URL/runs" \
   -H "authorization: Bearer $BROWSER_DRIVER_TOKEN" \
   -H "content-type: application/json" \
   -d "{\"goal\":\"Order a latte\",\"url\":\"file://$PWD/fixtures/latte.html\",\"allowlist\":[\"file\"]}"
@@ -36,7 +39,9 @@ to page through it.
 
 ## Send a goal with the CLI
 
-The CLI is a thin client over the same API. `npm link` puts
+The CLI is a thin client over the same API. It reads
+`BROWSER_DRIVER_TOKEN` and `BROWSER_DRIVER_URL` from the environment,
+never from `.env`. `npm link` puts
 `browser-driver` on your path. Without it, use
 `npm run --silent cli --` in place of `browser-driver`.
 

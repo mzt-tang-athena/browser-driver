@@ -15,10 +15,14 @@ local machine. An MCP adapter, a web UI, and voice come next, per
 
 ## Quick start
 
-It needs Node 24.
+It needs Node 24. The install reads a dev package from GitHub Packages,
+so set up a `read:packages` token first, as
+[the toolchain guide](docs/guides/toolchain.md#set-up-the-package-token)
+shows. Then install the packages and Chromium, and run the demo:
 
 ```sh
 npm install
+npx playwright install chromium
 npm run demo
 ```
 
@@ -29,16 +33,18 @@ models through the OpenCode Console. Without one, both run as test fakes.
 [Architecture](docs/reference/architecture.md#models) says where the key
 comes from, and `.env.example` lists every setting.
 
-To run the driver as a service, start it with a token:
+To run the driver as a service, start it with a token. The service needs
+a model key.
 
 ```sh
 export BROWSER_DRIVER_TOKEN="$(openssl rand -hex 16)"
 npm run service
 ```
 
-Then, in a second shell with the same token, send it a goal:
+Then, in a second shell, send it a goal with the same token:
 
 ```sh
+export BROWSER_DRIVER_TOKEN="<the same token>"
 npm run --silent cli -- run --goal "Order a latte" \
   --url "file://$PWD/fixtures/latte.html" --allowlist file
 ```
@@ -62,11 +68,12 @@ npm run eval
   models. The run is deterministic and runs in CI. Add `--live` to use the
   real models for a manual check, as [the evals readme](evals/README.md)
   explains.
-- `make lint` checks the records, the docs layout, and the prose.
+- `make lint` runs the shared checks from `template.mk`, then the prose
+  lint.
 - `scripts/gate.sh full` runs `make ci`, which mirrors CI.
 
-The prose lint needs a package token. [The toolchain guide](docs/guides/toolchain.md)
-covers the token, the lint, the gate, and the template sync.
+[The toolchain guide](docs/guides/toolchain.md) covers the token, the
+lint, the gate, the hooks, and the template sync.
 
 ## Docs
 

@@ -27,14 +27,17 @@ splits the two roles. The parts still to come are on
 ## Models
 
 The reflex runs the live Jev model. The planner runs a live chat model.
-Both go through the OpenCode Console when a key resolves, as
+Both go through the OpenCode Console with one key, as
 [ADR 0006](../adr/0006-reflex-runs-jev-via-opencode-console.md) sets out.
 
-- The key comes from `OPENCODE_API_KEY` in `.env`.
+- The key comes from `OPENCODE_API_KEY`, in `.env` or in the environment.
+  A value in `.env` wins.
 - Without that variable, the key comes from the local OpenCode credential
   store.
-- Without a key, both models run as test fakes.
-- `--reflex=fake` and `--planner=fake` force either fake.
+- The service needs a key. A run with no key ends in an error before
+  it opens a browser.
+- `npm run demo` runs both models as test fakes when no key resolves.
+  `--reflex=fake` and `--planner=fake` force either fake there.
 
 `.env.example` lists the model names, the endpoints, and every other
 setting.

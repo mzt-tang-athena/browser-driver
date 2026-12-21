@@ -1,6 +1,6 @@
 include template.mk
 
-.PHONY: lint lint-docs ci deps ensure-vale sync-styles typecheck test eval hooks
+.PHONY: lint lint-docs ci deps browsers ensure-vale sync-styles typecheck test eval hooks
 
 lint: sync-styles lint-docs
 
@@ -8,10 +8,13 @@ lint-docs:
 	vale $(DOCS_MD) evals/README.md
 
 ci: check-secrets check-records check-doc-layout test-check-doc-layout test-check-records deps \
-	typecheck test eval ensure-vale sync-packages sync-styles lint-docs
+	browsers typecheck test eval ensure-vale sync-packages sync-styles lint-docs
 
 deps:
 	npm ci
+
+browsers:
+	npx playwright install chromium
 
 typecheck:
 	npm run typecheck

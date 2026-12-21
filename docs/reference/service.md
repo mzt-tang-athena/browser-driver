@@ -37,8 +37,8 @@ closes it. The other outcomes close the browser at once.
 
 ## Settings
 
-The service reads each setting from the environment first, then from
-`.env`.
+The service reads each setting below from the environment first, then
+from `.env`. For the `NTFY_*` settings, a value in `.env` wins.
 
 | Setting | Default | Purpose |
 |---|---|---|
@@ -54,3 +54,6 @@ The service reads each setting from the environment first, then from
 
 `scripts/worktree-setup.sh` writes the worktree's own port into `.env` as
 `BROWSER_DRIVER_PORT`.
+
+The model settings are in [Architecture](architecture.md#models) and
+`.env.example`.
