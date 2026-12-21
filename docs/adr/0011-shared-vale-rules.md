@@ -44,3 +44,16 @@ The 0 warnings above held only for root files. `.vale.ini` used
 `[**.md]`, and Vale skipped every file in a subdirectory. The glob is now
 `[*.md]`. The ADRs and docs now show 24 warnings. Warnings do not fail
 the lint, so they stay until someone edits those files.
+
+## Amendment, 2026-12-22
+
+The repo now takes its lint setup from project-template. `write-good`
+comes from its v0.4.1 release zip, which the `Packages` line in
+`.vale.ini` names. `scripts/sync-vale-packages.sh` fetches it in
+`make lint` and in CI. The clone at commit `c9ceca7` is gone, along with
+its flatten and filter steps. The reasoning is the template's ADR
+`20261120-write-good-as-a-vale-package`. On the day of the switch, both
+versions raised the same 27 warnings on this repo's docs.
+
+CI no longer uses `VALE_RULES_TOKEN`. Since ticket 0014, each job reads
+the package with the `GITHUB_TOKEN` that GitHub creates for the run.
