@@ -6,6 +6,13 @@ check. This guide covers the steps. project-template owns this file and
 `make sync-template` copies it, so never edit it in a repo. What each
 shared file does is in [the shared files reference](../reference/shared-files.md).
 
+## Use Node 26
+
+Use Node 26 in CI and locally. The Node line CI runs is the line the
+project targets. Move CI and local installs to the next LTS line
+together. The reasoning is ADR `docs/adr/20261221-packages-need-node-26.md`
+in `mzt-tang-athena/contracts`.
+
 ## Set up the package token
 
 The prose rules come from `@mzt-tang-athena/vale-rules` in GitHub
@@ -88,6 +95,18 @@ make sync-template
 The sync copies the files in `scripts/template-files.txt`, byte for byte.
 It also repairs a file mode that drifted, and names any `Makefile` block
 that `template.mk` now owns. Delete those blocks from the `Makefile`.
+
+The sync also moves each repo's Playwright pin. It reads
+`.playwright-version` in the template and checks every tracked
+`package.json` that lists `@playwright/test`, `playwright` or
+`playwright-core` in its dependencies, dev dependencies or optional
+dependencies. A dry run prints a `pin` line for each one that differs. A
+sync moves `package.json` and `package-lock.json` through npm, and leaves
+`node_modules` alone. Run `npm ci` after it. One version means one browser
+build, so one repo's install never deletes the build another repo runs.
+
+A repo whose `scripts/sync-template.sh` predates the pin needs two syncs.
+The first copies the new script, and the second moves the pin.
 
 ## Turn on the hooks
 

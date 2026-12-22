@@ -9,8 +9,8 @@ the depth.
   over HTTP or the CLI, and keep a login in a profile.
 - [Live view](guides/live-view.md): watch a headed browser from a PC or a
   phone.
-- [Toolchain](guides/toolchain.md): the package token, prose lint, the
-  gate, the template sync, and the hooks. Shared from project-template.
+- [Toolchain](guides/toolchain.md): Node, the package token, prose lint,
+  the gate, the template sync, and the hooks. Shared from project-template.
 
 ## Reference
 

@@ -77,7 +77,42 @@ fi
 # The service reads BROWSER_DRIVER_PORT from .env or the environment.
 touch .env
 if grep -q '^BROWSER_DRIVER_PORT=' .env; then
-    sed -i "s/^BROWSER_DRIVER_PORT=.*/BROWSER_DRIVER_PORT=$port/" .env
+    sed -i.bak "s/^BROWSER_DRIVER_PORT=.*/BROWSER_DRIVER_PORT=$port/" .env
+    rm -f .env.bak
 else
     printf 'BROWSER_DRIVER_PORT=%s\n' "$port" >> .env
 fi
+
+ensure_browser() {
+    local runner="node_modules/.bin/playwright"
+    local pinned have wanted path missing=""
+
+    if [ ! -x "$runner" ]; then
+        echo "worktree-setup: node_modules has no playwright; run npm ci here" >&2
+        return 1
+    fi
+
+    pinned="$(tr -d '[:space:]' < .playwright-version)"
+    have="$("$runner" --version | sed -n 's/^Version //p')"
+    if [ "$have" != "$pinned" ]; then
+        echo "worktree-setup: node_modules has playwright $have, .playwright-version pins $pinned; run npm ci here" >&2
+        return 1
+    fi
+
+    wanted="$("$runner" install chromium --dry-run | sed -n 's/^ *Install location: *//p')"
+    while IFS= read -r path; do
+        [ -n "$path" ] || continue
+        [ -f "$path/INSTALLATION_COMPLETE" ] || missing="$missing ${path##*/}"
+    done <<< "$wanted"
+
+    if [ -n "$wanted" ] && [ -z "$missing" ]; then
+        echo "worktree-setup: playwright $have browsers present"
+        return 0
+    fi
+
+    echo "worktree-setup: playwright $have missing${missing:- its builds}; installing"
+    "$runner" install chromium
+    echo "worktree-setup: playwright $have browsers ready"
+}
+
+ensure_browser
