@@ -3,7 +3,7 @@ title: Take the template update
 created: 2026-12-22
 priority: normal
 assignee: work-laptop
-pr:
+pr: 23
 depends: []
 ---
 

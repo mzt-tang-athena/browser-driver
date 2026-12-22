@@ -54,8 +54,9 @@ the event stream, profiles, and a manual login.
 
 ## Develop
 
-In a new worktree, run `scripts/worktree-setup.sh`. In a fresh clone, run
-`make hooks` once.
+In a new worktree, run `scripts/worktree-setup.sh`. It installs the
+packages and the Chromium build the pinned Playwright wants. In a fresh
+clone, run `make hooks` once.
 
 ```sh
 npm run typecheck
