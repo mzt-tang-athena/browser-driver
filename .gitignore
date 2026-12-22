@@ -4,7 +4,8 @@ profiles/
 evals/runs/
 profiles/
 .env
-# Vale (write-good is cloned, and the shared pack is synced, not committed)
+# Vale (styles are fetched by vale sync and vale-rules sync, not committed)
+.vale/packages.stamp
 .vale/styles/write-good/
 .vale/styles/MyRules/
 .vale/styles/Readability/

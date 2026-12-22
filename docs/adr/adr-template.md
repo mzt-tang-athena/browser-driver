@@ -4,6 +4,9 @@ Copy this file, rename it `YYYYMMDD-short-title.md`. The date is the local
 creation date, then a lowercase kebab slug. An existing `NNNN-short-title.md`
 file keeps its name; never renumber a record.
 
+project-template owns this file and `make sync-template` copies it, so
+never edit it in a repo. Put a repo's own ADR rules in its `AGENTS.md`.
+
 Write like this everywhere: short sentences, active voice, plain words. If a
 sentence needs a third clause, split it. The five rules live in the global
 agent instructions; the short version:

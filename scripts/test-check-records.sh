@@ -5,6 +5,7 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 checker="$here/check-records.sh"
 hook="$here/../hooks/commit-msg"
+[ -f "$hook" ] || hook="$here/../.githooks/commit-msg"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 

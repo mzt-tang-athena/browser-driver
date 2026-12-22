@@ -7,7 +7,7 @@ agents. Any harness can claim work by moving files; no app runs the loop.
 
 The folder is the state:
 
-- `open/` - ready to be claimed
+- `open/` - ready to claim
 - `doing/` - claimed, work in progress
 - `done/` - finished, outcome recorded
 
@@ -48,6 +48,10 @@ What and why. Concrete enough that a fresh agent with no context could do it.
 5. A record is never renumbered. Move it between states and keep its name.
 6. State lives in the folder, not in a duplicate property. Folders are
    scannable with plain `ls`.
-7. Bigger than one ticket? Split it into child tickets and link them with
-   `depends`. Group child tickets under a section in `README.md`. Add a
-   `milestone:` property only when release grouping becomes real.
+7. Bigger than one ticket? Split it into child tickets and order them with
+   `depends`. Group them under a theme in `docs/roadmap.md`, which may link
+   a few ticket ids. Never list tickets in `README.md`. Add a `milestone:`
+   property only when release grouping becomes real.
+
+project-template owns this file and `make sync-template` copies it, so
+never edit it in a repo. Put a repo's own ticket rules in its `AGENTS.md`.

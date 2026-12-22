@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -u
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+guard="$here/../scripts/check-new-comments.py"
+repo_hook="$here/pre-push.local"
+input="$(cat)"
+
+if [ -f "$guard" ] && command -v python3 >/dev/null 2>&1; then
+    rc=0
+    printf '%s\n' "$input" | python3 -I "$guard" "$@" || rc=$?
+    [ "$rc" -ne 3 ] || exit 1
+    if [ "$rc" -ne 0 ]; then
+        echo "no-comments: warning: guard exited $rc; push not blocked" >&2
+    fi
+else
+    echo "no-comments: warning: guard or python3 missing; skipped" >&2
+fi
+
+if [ -x "$repo_hook" ]; then
+    printf '%s\n' "$input" | "$repo_hook" "$@"
+elif [ -f "$repo_hook" ]; then
+    echo "no-comments: warning: $repo_hook is not executable; skipped" >&2
+fi
