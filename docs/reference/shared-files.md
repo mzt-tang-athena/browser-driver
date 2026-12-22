@@ -16,6 +16,7 @@ The steps for using these files are in
 | `scripts/template-files.txt` | Lists the shared files, one path per line. The sync reads the list from the template. A new line reaches a repo before the repo knows about it. |
 | `scripts/sync-template.sh` | Copies the shared files, or with `--dry-run` names the ones that differ. It repairs a drifted exec bit, and names `Makefile` blocks that `template.mk` owns. |
 | `scripts/test-template-sync.sh` | Runs the sync against a fixture template. `make test-template-sync` runs it. |
+| `.playwright-version` | The one Playwright version every repo pins. The sync moves each repo's `package.json` pin to it. The reasoning is in the template's ADR `20261221-one-playwright-version`. |
 | `template.mk` | The shared part of each `Makefile`. A repo adds `include template.mk`. It keeps hook git variables out of recipes, and defines `lint`, the shared targets, and the `DOCS_MD` list. |
 
 ## Gate

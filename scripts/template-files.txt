@@ -2,6 +2,7 @@
 # `scripts/sync-template.sh` reads this list from the template, so a new
 # line reaches a repo before the repo has to know about it.
 # These files are the same bytes everywhere. Never edit one in a repo.
+.playwright-version
 hooks/pre-push
 scripts/sync-template.sh
 scripts/template-files.txt

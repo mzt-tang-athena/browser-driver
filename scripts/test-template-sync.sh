@@ -362,4 +362,177 @@ pass
     || fail "stall: left a partial cache behind"
 pass
 
+# Every repo runs the template's Playwright, so one browser build serves them
+# all. The sync moves a pin through npm; a stub stands in for the registry.
+grep -qx .playwright-version "$here/template-files.txt" \
+    || fail "template-files.txt does not list .playwright-version"
+pass
+
+template="$tmp/pin-template"
+repo="$tmp/pin-repo"
+stub="$tmp/pin-stub"
+mkdir -p "$template/scripts" "$repo/app" "$repo/tools" "$repo/node_modules/x" "$stub"
+printf '1.2.3\n' > "$template/.playwright-version"
+printf '.playwright-version\n' > "$template/scripts/template-files.txt"
+git -C "$template" init -q .
+git -C "$template" add -A
+git -C "$template" -c user.email=t@example.com -c user.name=t commit -qm pin
+
+printf '{"devDependencies":{"other":"1.0.0"}}\n' > "$repo/package.json"
+printf '{"devDependencies":{"@playwright/test":"^1.0.0"}}\n' > "$repo/app/package.json"
+printf '{"lock":"old"}\n' > "$repo/app/package-lock.json"
+printf '{"dependencies":{"playwright-core":"1.2.3"}}\n' > "$repo/tools/package.json"
+printf '{"dependencies":{"playwright":"0.1.0"}}\n' > "$repo/node_modules/x/package.json"
+git -C "$repo" init -q .
+git -C "$repo" add package.json app/package.json tools/package.json
+
+cat > "$stub/npm" <<'STUB'
+#!/usr/bin/env bash
+printf '%s %s\n' "$(pwd -P)" "$*" >> "$NPM_LOG"
+[ -z "${NPM_FAIL:-}" ] || exit 1
+spec="${*: -1}"
+node -e '
+const fs = require("fs");
+const [name, version] = [process.argv[1].replace(/@[^@]*$/, ""), process.argv[1].replace(/^.*@/, "")];
+const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+for (const section of ["dependencies", "devDependencies", "optionalDependencies"]) {
+  if (pkg[section]?.[name] !== undefined) pkg[section][name] = version;
+}
+fs.writeFileSync("package.json", JSON.stringify(pkg) + "\n");
+' "$spec"
+printf '{}\n' > package-lock.json
+STUB
+chmod +x "$stub/npm"
+
+npm_log="$tmp/npm.log"
+run_pin() {
+    : > "$npm_log"
+    set +e
+    out="$(PATH="$stub:$PATH" NPM_LOG="$npm_log" TEMPLATE_DIR="$template" \
+        "$sync" "$@" --repo "$repo" 2>&1)"
+    code=$?
+    set -e
+}
+
+# A dry run names the pin that differs and writes nothing.
+run_pin --dry-run
+[ "$code" -eq 0 ] || fail "pin dry run: expected exit 0, got $code: $out"
+pass
+case "$out" in
+    *'pin      app/package.json @playwright/test ^1.0.0 -> 1.2.3'*) pass ;;
+    *) fail "pin dry run: did not name the app pin: $out" ;;
+esac
+case "$out" in
+    *tools/package.json*|*node_modules*) fail "pin dry run: named a pin that matches or is not tracked: $out" ;;
+    *) pass ;;
+esac
+case "$out" in
+    *'make sync-template'*) pass ;;
+    *) fail "pin dry run: did not name the fix: $out" ;;
+esac
+[ ! -s "$npm_log" ] || fail "pin dry run: ran npm: $(cat "$npm_log")"
+pass
+grep -q '"\^1.0.0"' "$repo/app/package.json" || fail "pin dry run: changed app/package.json"
+pass
+grep -q '"old"' "$repo/app/package-lock.json" || fail "pin dry run: changed the lock"
+pass
+
+# A sync moves the pin through npm, exact and in the same section.
+run_pin
+[ "$code" -eq 0 ] || fail "pin sync: expected exit 0, got $code: $out"
+pass
+[ "$(cat "$npm_log")" = "$(cd "$repo/app" && pwd -P) install --package-lock-only --save-exact --save-dev --ignore-scripts --no-audit --no-fund @playwright/test@1.2.3" ] \
+    || fail "pin sync: wrong npm call: $(cat "$npm_log")"
+pass
+grep -q '"@playwright/test":"1.2.3"' "$repo/app/package.json" \
+    || fail "pin sync: did not move the pin: $(cat "$repo/app/package.json")"
+pass
+! grep -q '"old"' "$repo/app/package-lock.json" || fail "pin sync: left the lock alone"
+pass
+case "$out" in
+    *'moved 1 Playwright pins to 1.2.3'*) pass ;;
+    *) fail "pin sync: did not report the move: $out" ;;
+esac
+
+# A second sync finds nothing to move.
+run_pin
+[ "$code" -eq 0 ] || fail "pin resync: expected exit 0, got $code: $out"
+pass
+[ ! -s "$npm_log" ] || fail "pin resync: ran npm again: $(cat "$npm_log")"
+pass
+case "$out" in
+    *'pin      '*) fail "pin resync: still names a pin: $out" ;;
+    *) pass ;;
+esac
+
+# A failed npm fails the sync and names the pin.
+printf '{"devDependencies":{"@playwright/test":"^1.0.0"}}\n' > "$repo/app/package.json"
+NPM_FAIL=1 run_pin
+[ "$code" -ne 0 ] || fail "pin npm failure: expected a non-zero exit: $out"
+pass
+case "$out" in
+    *'npm could not move @playwright/test in app/package.json'*) pass ;;
+    *) fail "pin npm failure: did not name the pin: $out" ;;
+esac
+case "$out" in
+    *'moved '*) fail "pin npm failure: still reported a move: $out" ;;
+    *) pass ;;
+esac
+
+# A folder with no npm lock is left for a person, not handed to npm.
+mkdir -p "$repo/nolock"
+printf '{"devDependencies":{"playwright":"1.0.0"}}\n' > "$repo/nolock/package.json"
+git -C "$repo" add nolock/package.json
+run_pin
+[ "$code" -ne 0 ] || fail "no lock: expected a non-zero exit: $out"
+pass
+case "$out" in
+    *'nolock/package.json has no package-lock.json'*) pass ;;
+    *) fail "no lock: did not name the folder: $out" ;;
+esac
+case "$(cat "$npm_log")" in
+    *nolock*) fail "no lock: ran npm there: $(cat "$npm_log")" ;;
+    *) pass ;;
+esac
+git -C "$repo" rm -q --cached nolock/package.json
+rm -rf "$repo/nolock"
+
+# A broken package.json fails the sync, and the other pins still show.
+mkdir -p "$repo/broken"
+printf '{"devDependencies":{"playwright": \n' > "$repo/broken/package.json"
+git -C "$repo" add broken/package.json
+printf '{"devDependencies":{"@playwright/test":"^1.0.0"}}\n' > "$repo/app/package.json"
+run_pin --dry-run
+[ "$code" -eq 0 ] || fail "broken json dry run: expected exit 0, got $code: $out"
+pass
+case "$out" in
+    *'cannot parse broken/package.json'*) pass ;;
+    *) fail "broken json dry run: did not name the file: $out" ;;
+esac
+case "$out" in
+    *'pin      app/package.json'*) pass ;;
+    *) fail "broken json dry run: hid the app pin: $out" ;;
+esac
+run_pin
+[ "$code" -ne 0 ] || fail "broken json sync: expected a non-zero exit: $out"
+pass
+git -C "$repo" rm -q --cached broken/package.json
+rm -rf "$repo/broken"
+
+# A version file that holds no version fails a sync but never the gate.
+printf 'latest\n' > "$template/.playwright-version"
+git -C "$template" -c user.email=t@example.com -c user.name=t commit -qam latest
+run_pin --dry-run
+[ "$code" -eq 0 ] || fail "bad version dry run: expected exit 0, got $code: $out"
+pass
+run_pin
+[ "$code" -ne 0 ] || fail "bad version sync: expected a non-zero exit: $out"
+pass
+case "$out" in
+    *'holds latest, not a version'*) pass ;;
+    *) fail "bad version sync: did not name the file: $out" ;;
+esac
+[ ! -s "$npm_log" ] || fail "bad version sync: ran npm: $(cat "$npm_log")"
+pass
+
 printf 'template sync: %s assertions passed\n' "$assertions"
