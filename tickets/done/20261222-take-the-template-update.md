@@ -47,18 +47,36 @@ Then make the repo agree with the pin:
 
 ## Acceptance
 
-- [ ] The shared files match project-template `cf4c698`, and
+- [x] The shared files match project-template `cf4c698`, and
       `make check-template` reports no drift and no pin.
-- [ ] `package.json` and `package-lock.json` pin `playwright` and
+- [x] `package.json` and `package-lock.json` pin `playwright` and
       `playwright-core` at exactly 1.66.1.
-- [ ] No Playwright version older than 1.66.1 is named in a tracked
+- [x] No Playwright version older than 1.66.1 is named in a tracked
       file outside the ticket and history records.
-- [ ] `scripts/worktree-setup.sh` refuses a runner that differs from
+- [x] `scripts/worktree-setup.sh` refuses a runner that differs from
       `.playwright-version`, and installs Chromium only on a miss.
-- [ ] `npm test` and `npm run eval` pass on 1.66.1, and a cold
+- [x] `npm test` and `npm run eval` pass on 1.66.1, and a cold
       Chromium install through setup works.
-- [ ] `scripts/check-doc-layout.sh` and `scripts/gate.sh full` pass.
-- [ ] CI passes on the PR.
+- [x] `scripts/check-doc-layout.sh` and `scripts/gate.sh full` pass.
+- [x] CI passes on the PR.
 
 ## Outcome
 
+PR #23. The shared files come from project-template `cf4c698`.
+
+- The first `make sync-template` copied the six changed files. The
+  second moved the `playwright` dependency from `^1.55.0` to `1.66.1`,
+  and the lock moved `playwright` and `playwright-core` with it.
+- The tests and the evals pass on 1.66.1, including the live
+  `ariaSnapshot` tests, so no source, test or eval changed.
+- The Makefile `browsers` target, CI and the README already ask the
+  installed runner for its browser, and nothing launches Chromium with a
+  channel or a path. No tracked file named an older version.
+- `scripts/worktree-setup.sh` now checks the runner against
+  `.playwright-version` and refuses a stale `node_modules`. It installs
+  Chromium only when a build lacks Playwright's `INSTALLATION_COMPLETE`
+  marker.
+- A setup rerun on macOS used to stop at `sed -i`, which BSD sed reads
+  differently. It now uses `sed -i.bak`, so the browser check runs on
+  every rerun.
+- `AGENTS.md` and the README name the pin and the setup check.
