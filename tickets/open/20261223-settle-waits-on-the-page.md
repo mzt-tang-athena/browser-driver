@@ -24,22 +24,24 @@ No test or run has shown a wrong read yet. This ticket finds out.
 Suspected failure mode, a guess: a click starts a fetch or an
 animation that ends after the sleep. The next observation misses it.
 
-Reproduce on demand: build a fixture page that changes its DOM 400 ms
-after a click. Drive one click and one observation through the real
-`PlaywrightDriver`, as `tests/driver.test.ts` does. Run it with and
-without Chrome's CPU throttled 4x. The fingerprint reads unchanged.
+Reproduce on demand: build a fixture page whose click starts a fetch.
+The test holds that route for 400 ms. The page writes the answer into
+the DOM. Drive one click and one observation through the real
+`PlaywrightDriver`, as `tests/driver.test.ts` does. The fingerprint
+reads unchanged. A second fixture starts a 400 ms CSS transition.
 
-Wait on the page instead: a quiet window with no DOM change and no
-pending request. The action timeout bounds it. The window counts from
-the last change. A fast page settles fast, and a slow one gets the
-time it needs.
+Wait on the page's own state instead. Settle once no request is in
+flight and every `document.getAnimations()` entry has finished, then
+after one animation frame. The action timeout bounds the wait. A
+change that a bare timer makes later has no signal to wait on, so it
+stays out of scope.
 
 ## Acceptance
 
 - [ ] The fixture test reads "unchanged" before the change.
 - [ ] `settle` holds no fixed sleep.
-- [ ] The fixture test reads the change, 20 of 20, with the CPU
-      throttled.
+- [ ] Both fixture tests read the change, 20 of 20, with the CPU
+      throttled 4x.
 - [ ] A static page settles in less time than today.
 
 ## Outcome

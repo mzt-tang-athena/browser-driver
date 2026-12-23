@@ -20,9 +20,10 @@ No CI run has failed on it yet.
 Suspected failure mode, a guess: under load, a run's state changes
 after the 3 s bound. Then `until` throws while the service is fine.
 
-Reproduce on demand: run `npx vitest run tests/service.test.ts` 20
-times while 8 busy loops load the CPU. Record each `until` timeout
-and each test's time.
+Reproduce on demand: cut the `until` bound to 300 ms and drop
+`testTimeout` to the default. Run `npx vitest run
+tests/service.test.ts` 20 times while 8 busy loops load the CPU.
+Record each timeout and each test's time.
 
 - Wait on the service's own events. The run log or the events stream
   can say when a run reaches a state.
@@ -31,10 +32,11 @@ and each test's time.
 
 ## Acceptance
 
-- [ ] A record of the loaded run before the change.
+- [ ] The cut, loaded run fails before the change, each failure
+      recorded with its test.
 - [ ] No test polls against a wall-clock bound, and `testTimeout` is
       the default.
-- [ ] The same loaded run passes 20 of 20 after the change.
+- [ ] The loaded run passes 20 of 20 after the change.
 
 ## Outcome
 

@@ -18,3 +18,12 @@ the live view, and approvals.
 
 A person speaks a goal. The client captures the voice, and the server
 gets the goal as text.
+
+## No flaky tests
+
+A flaky test is a bug. Each fix reproduces the failure on demand
+first, then removes the cause, with no retry, raised timeout or fixed
+wait. The fixes, by impact:
+
+- `20261223-settle-waits-on-the-page`
+- `20261223-service-tests-wait-on-events`
