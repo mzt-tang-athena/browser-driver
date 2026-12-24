@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Late Render</title>
+    <style>
+      #fade { opacity: 1; transition: opacity 400ms linear; }
+      #fade.out { opacity: 0.2; }
+    </style>
+  </head>
+  <body>
+    <h1>Late Render</h1>
+    <button id="fetch">Load answer</button>
+    <button id="fade-button">Fade out</button>
+    <p id="fade">Fade target</p>
+    <p id="status" role="status"></p>
+    <script>
+      document.getElementById("fetch").addEventListener("click", async () => {
+        const response = await fetch("/answer");
+        document.getElementById("status").textContent = await response.text();
+      });
+      document.getElementById("fade-button").addEventListener("click", () => {
+        document.getElementById("fade").classList.add("out");
+      });
+      document.getElementById("fade").addEventListener("transitionend", () => {
+        document.getElementById("status").textContent = "Fade finished";
+      });
+    </script>
+  </body>
+</html>

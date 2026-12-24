@@ -2,7 +2,7 @@
 // It wraps the eyes and the actuator behind the Driver port.
 
 import type { Dialog, Page } from "playwright";
-import { execute, settle } from "../actuator.ts";
+import { execute, settle, watchPage } from "../actuator.ts";
 import { observe } from "../eyes.ts";
 import type { BrowserAction, DialogAnswer, DialogPolicy, DialogType, Observation, PageDialog } from "../types.ts";
 import type { Driver } from "./driver.ts";
@@ -14,6 +14,7 @@ export class PlaywrightDriver implements Driver {
   private readonly dialogs: PageDialog[] = [];
 
   constructor(private readonly page: Page) {
+    watchPage(page);
     page.on("dialog", (dialog) => void this.answer(dialog));
   }
 

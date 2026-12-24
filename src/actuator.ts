@@ -1,7 +1,7 @@
 // The actuator: run one action in the browser. Ported from the work repo (lib/actions.mjs),
 // with scroll added and the human-input kind handled by the loop, not the browser.
 
-import type { Page } from "playwright";
+import type { Page, Request } from "playwright";
 import type { BrowserAction } from "./types.ts";
 
 export const ACTION_TIMEOUT_MS = 5000;
@@ -57,8 +57,78 @@ export async function execute(page: Page, action: BrowserAction): Promise<void> 
   }
 }
 
-/** Waits for the page to settle after an action. */
+// Requests that stay open by design never end, so they are not a sign of work in flight.
+const OPEN_BY_DESIGN = new Set(["eventsource", "websocket"]);
+
+interface Activity {
+  inFlight: Set<Request>;
+  started: number;
+  idle: Array<() => void>;
+}
+
+const activity = new WeakMap<Page, Activity>();
+
+/** Starts counting the page's requests. Call it before the first action so a request the action starts is seen. */
+export function watchPage(page: Page): Activity {
+  const known = activity.get(page);
+  if (known) return known;
+  const state: Activity = { inFlight: new Set(), started: 0, idle: [] };
+  const done = (request: Request): void => {
+    state.inFlight.delete(request);
+    if (state.inFlight.size === 0) for (const wake of state.idle.splice(0)) wake();
+  };
+  page.on("request", (request) => {
+    if (OPEN_BY_DESIGN.has(request.resourceType())) return;
+    state.inFlight.add(request);
+    state.started += 1;
+  });
+  page.on("requestfinished", done);
+  page.on("requestfailed", done);
+  activity.set(page, state);
+  return state;
+}
+
+// Runs in the page, as source text because the repo's TypeScript has no DOM types.
+// Resolves once every finite animation has ended and one frame has painted.
+const ANIMATIONS_AND_FRAME = `async (capMs) => {
+  const finite = () =>
+    document.getAnimations().filter((animation) => {
+      const end = animation.effect && animation.effect.getComputedTiming().endTime;
+      return (animation.playState === "running" || animation.playState === "pending") && typeof end === "number" && Number.isFinite(end);
+    });
+  const work = (async () => {
+    for (let pending = finite(); pending.length > 0; pending = finite()) {
+      await Promise.allSettled(pending.map((animation) => animation.finished));
+    }
+    await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+  })();
+  await Promise.race([work, new Promise((resolve) => setTimeout(resolve, capMs))]);
+}`;
+
+/**
+ * Waits for the page to settle after an action: no request in flight, every finite
+ * animation ended, and one frame painted. A round that sees a new request starts over.
+ * The action timeout bounds the wait, so a request that never ends cannot hang a step.
+ */
 export async function settle(page: Page): Promise<void> {
-  await page.waitForLoadState("load").catch(() => {});
-  await page.waitForTimeout(250);
+  const state = watchPage(page);
+  const deadline = Date.now() + ACTION_TIMEOUT_MS;
+  const remaining = (): number => Math.max(deadline - Date.now(), 0);
+  await page.waitForLoadState("load", { timeout: remaining() }).catch(() => {});
+  while (remaining() > 0) {
+    const startedBefore = state.started;
+    if (state.inFlight.size > 0) {
+      let timer: NodeJS.Timeout | undefined;
+      const capped = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, remaining());
+      });
+      await Promise.race([new Promise<void>((resolve) => state.idle.push(resolve)), capped]);
+      clearTimeout(timer);
+      continue;
+    }
+    // A navigation or a closed page throws here. Nothing is left to wait on then.
+    const evaluated = await page.evaluate(`(${ANIMATIONS_AND_FRAME})(${remaining()})`).then(() => true, () => false);
+    if (!evaluated) return;
+    if (state.inFlight.size === 0 && state.started === startedBefore) return;
+  }
 }
