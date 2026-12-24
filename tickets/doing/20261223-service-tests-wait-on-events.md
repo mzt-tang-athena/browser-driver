@@ -2,7 +2,7 @@
 title: The service tests wait on events, not a clock
 created: 2026-12-23
 priority: low
-assignee:
+assignee: work-laptop
 pr:
 depends: []
 ---
