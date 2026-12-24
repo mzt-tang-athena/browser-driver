@@ -247,7 +247,7 @@ describe("the driver service", () => {
         releaseNow();
         await gate;
       },
-      settle: async () => undefined,
+      settle: async () => ({ expired: false }),
       setDialogPolicy: () => undefined,
     };
     const { post, get } = await start({
@@ -299,6 +299,27 @@ describe("the driver service", () => {
     expect(closed.status).toBe(409);
   });
 
+  it("names an expired settle in a client action's step event", async () => {
+    const driver = new FakeDriver(startPage, () => donePage);
+    const { post, get } = await start({
+      driver: () => driver,
+      models: {
+        reflex: new FakeReflex({}),
+        planner: new FakePlanner({ decide: () => ({ kind: "human-input", ask: "Please log in." }) }),
+      },
+    });
+    const created = await post("/runs", { goal: "Order a latte" });
+    const id = created.json.run.id as string;
+    expect((await finishedRun(get, id)).status).toBe("needs-human-input");
+
+    driver.settleOutcome = { expired: true, capMs: 5000, cause: "requests", pendingRequests: 1 };
+    await post(`/runs/${id}/act`, { action: { kind: "click", ref: "e4", label: 'click button "Order latte"' } });
+    const events = await get(`/runs/${id}/events?after=0`);
+    const step = events.json.events.find((event: { type: string; data: { source?: string } }) => event.type === "step" && event.data.source === "client");
+    expect(step.data.result).toBe("now on /test; settle gave up within its 5000 ms cap with 1 request still in flight, so the page may be half-settled");
+    await post(`/runs/${id}/stop`);
+  });
+
   it("refuses to touch the browser while the loop runs", async () => {
     let release: () => void = () => undefined;
     let releaseNow: () => void = () => undefined;
@@ -310,7 +331,7 @@ describe("the driver service", () => {
         releaseNow();
         await gate;
       },
-      settle: async () => undefined,
+      settle: async () => ({ expired: false }),
       setDialogPolicy: () => undefined,
     };
     const { post, get } = await start({
