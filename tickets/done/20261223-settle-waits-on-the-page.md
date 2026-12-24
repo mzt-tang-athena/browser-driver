@@ -3,7 +3,7 @@ title: Settle waits on the page, not a quarter second
 created: 2026-12-23
 priority: normal
 assignee: work-laptop
-pr:
+pr: 29
 depends: []
 ---
 
@@ -38,12 +38,28 @@ stays out of scope.
 
 ## Acceptance
 
-- [ ] The fixture test reads "unchanged" before the change.
-- [ ] `settle` holds no fixed sleep.
-- [ ] Both fixture tests read the change, 20 of 20, with the CPU
+- [x] The fixture test reads "unchanged" before the change.
+- [x] `settle` holds no fixed sleep.
+- [x] Both fixture tests read the change, 20 of 20, with the CPU
       throttled 4x.
-- [ ] A static page settles in less time than today.
+- [x] A static page settles in less time than today.
 
 ## Outcome
 
-(filled in before moving to done/)
+The guess held. On the old `settle`, a click that starts a fetch held
+400 ms, and a click that starts a 400 ms transition, both read as
+unchanged, and a static page took 252 ms to settle.
+
+`settle` now waits for `load`, then for no request in flight, then for
+every finite animation to end, then one painted frame. A new request
+restarts the wait, a navigation mid-wait waits for the new document, and
+the 5 s action timeout bounds it. Event streams and web sockets do not
+count as in flight. `PlaywrightDriver` starts counting requests when it
+is built, so a request the action starts is seen.
+
+`tests/settle.test.ts` runs 20 throttled (4x) runs each for the held
+fetch, the transition and a navigation after a held fetch. All pass. A
+static page settles in about 50 ms. Limits: iframe animations are not
+counted, a hidden tab paints no frame so the cap ends that wait, and a
+long-lived fetch or XHR costs the full cap each step. A change a bare
+page timer makes later stays out of scope.

@@ -68,7 +68,9 @@ the `load` state, then until no request is in flight and every finite
 animation has ended, then one painted frame. A request the wait sees
 start restarts it. The action timeout of five seconds bounds the whole
 wait, so a request that never ends cannot hang a step. Event streams and
-web sockets stay open by design and do not count. A change that only a
+web sockets stay open by design and do not count. Animations in
+iframes are not counted, and a page in a hidden tab paints no frame, so
+the cap ends that wait. A change that only a
 bare page timer makes has no signal to wait on, so a step can still read
 it late.
 

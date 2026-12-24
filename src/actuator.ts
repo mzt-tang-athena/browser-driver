@@ -114,21 +114,33 @@ export async function settle(page: Page): Promise<void> {
   const state = watchPage(page);
   const deadline = Date.now() + ACTION_TIMEOUT_MS;
   const remaining = (): number => Math.max(deadline - Date.now(), 0);
-  await page.waitForLoadState("load", { timeout: remaining() }).catch(() => {});
-  while (remaining() > 0) {
+  let evaluateFailures = 0;
+  while (remaining() > 0 && !page.isClosed()) {
+    await page.waitForLoadState("load", { timeout: remaining() }).catch(() => {});
     const startedBefore = state.started;
     if (state.inFlight.size > 0) {
       let timer: NodeJS.Timeout | undefined;
+      let wake: (() => void) | undefined;
       const capped = new Promise<void>((resolve) => {
         timer = setTimeout(resolve, remaining());
       });
-      await Promise.race([new Promise<void>((resolve) => state.idle.push(resolve)), capped]);
+      const idle = new Promise<void>((resolve) => {
+        wake = resolve;
+        state.idle.push(resolve);
+      });
+      await Promise.race([idle, capped]);
       clearTimeout(timer);
+      const index = state.idle.indexOf(wake as () => void);
+      if (index >= 0) state.idle.splice(index, 1);
       continue;
     }
-    // A navigation or a closed page throws here. Nothing is left to wait on then.
+    // A navigation destroys the page's context mid-wait. Go round again to wait for the new document.
     const evaluated = await page.evaluate(`(${ANIMATIONS_AND_FRAME})(${remaining()})`).then(() => true, () => false);
-    if (!evaluated) return;
+    if (!evaluated) {
+      evaluateFailures += 1;
+      if (evaluateFailures >= 3) return;
+      continue;
+    }
     if (state.inFlight.size === 0 && state.started === startedBefore) return;
   }
 }

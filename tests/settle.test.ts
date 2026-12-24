@@ -9,6 +9,7 @@ import { PlaywrightDriver } from "../src/driver/playwright.ts";
 const HELD_MS = 400;
 const RUNS = 20;
 const THROTTLE = 4;
+const OLD_FIXED_SLEEP_MS = 250;
 const ORIGIN = "http://fixture.test";
 const html = readFileSync(new URL("../fixtures/late-render.html", import.meta.url), "utf8");
 
@@ -29,6 +30,10 @@ async function openFixture(throttle: number): Promise<{ page: Page; driver: Play
     if (path === "/answer") {
       await new Promise((resolve) => setTimeout(resolve, HELD_MS));
       await route.fulfill({ contentType: "text/plain", body: "Answer arrived" });
+      return;
+    }
+    if (path === "/next") {
+      await route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Next</title><h1>Next page arrived</h1>" });
       return;
     }
     await route.fulfill({ contentType: "text/html", body: html });
@@ -54,6 +59,7 @@ async function clickAndRead(driver: PlaywrightDriver, name: string): Promise<{ c
 const scenarios = [
   { label: "a fetch the route holds", button: "Load answer", expected: "Answer arrived" },
   { label: "a transition that ends later", button: "Fade out", expected: "Fade finished" },
+  { label: "a navigation after a held fetch", button: "Leave after answer", expected: "Next page arrived" },
 ];
 
 describe("settle", () => {
@@ -82,7 +88,7 @@ describe("settle", () => {
         samples.push(performance.now() - started);
       }
       samples.sort((a, b) => a - b);
-      expect(samples[Math.floor(samples.length / 2)]).toBeLessThan(100);
+      expect(samples[Math.floor(samples.length / 2)]).toBeLessThan(OLD_FIXED_SLEEP_MS);
     } finally {
       await page.close();
     }

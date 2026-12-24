@@ -12,12 +12,17 @@
     <h1>Late Render</h1>
     <button id="fetch">Load answer</button>
     <button id="fade-button">Fade out</button>
+    <button id="leave">Leave after answer</button>
     <p id="fade">Fade target</p>
     <p id="status" role="status"></p>
     <script>
       document.getElementById("fetch").addEventListener("click", async () => {
         const response = await fetch("/answer");
         document.getElementById("status").textContent = await response.text();
+      });
+      document.getElementById("leave").addEventListener("click", async () => {
+        await fetch("/answer");
+        location.href = "/next";
       });
       document.getElementById("fade-button").addEventListener("click", () => {
         document.getElementById("fade").classList.add("out");
