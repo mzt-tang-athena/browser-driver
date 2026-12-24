@@ -2,7 +2,7 @@
 title: Settle waits on the page, not a quarter second
 created: 2026-12-23
 priority: normal
-assignee:
+assignee: work-laptop
 pr:
 depends: []
 ---
