@@ -13,7 +13,10 @@ export class PlaywrightDriver implements Driver {
   private policy: DialogPolicy | null = null;
   private readonly dialogs: PageDialog[] = [];
 
-  constructor(private readonly page: Page) {
+  constructor(
+    private readonly page: Page,
+    private readonly options: { settleCapMs?: number } = {},
+  ) {
     watchPage(page);
     page.on("dialog", (dialog) => void this.answer(dialog));
   }
@@ -28,7 +31,7 @@ export class PlaywrightDriver implements Driver {
   }
 
   settle(): Promise<SettleOutcome> {
-    return settle(this.page);
+    return settle(this.page, this.options.settleCapMs);
   }
 
   setDialogPolicy(policy: DialogPolicy | null): void {

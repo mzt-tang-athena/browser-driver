@@ -74,3 +74,16 @@ still read, and the step log already carries dialog notes the same way.
 `tests/settle.test.ts` hangs a fetch outside the event stream exclusions
 and checks the expiry. The long-poll cost stays open as
 `20261224-a-long-poll-does-not-cost-the-settle-cap`.
+
+Second review follow-up: the cap could still run out silently. The page
+side raced its own timer, so an 8 s transition spent the full 5 s and
+returned `expired: false`, as did three lost contexts in a row. Each wait
+now races a deadline held in Node, and an expired settle names its cap
+and its cause: requests in flight, the `load` event, a running
+animation, no painted frame, or a page that kept navigating. The cap is a
+`PlaywrightDriver` option, so the expiry tests run at 300 ms within the
+default test timeout. Tests now cover each cause, an open event stream, a
+navigation that lands while settle waits on a transition, and the
+service's step-event note. The started-request recheck is gone: a
+navigation commits before its document request finishes, 20 of 20 in a
+probe, so the in-flight check already sees it.

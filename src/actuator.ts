@@ -57,11 +57,10 @@ export async function execute(page: Page, action: BrowserAction): Promise<void> 
   }
 }
 
-const OPEN_BY_DESIGN = new Set(["eventsource", "websocket"]);
+const OPEN_BY_DESIGN = "eventsource";
 
 interface Activity {
   inFlight: Set<Request>;
-  started: number;
   idle: Array<() => void>;
 }
 
@@ -70,15 +69,14 @@ const activity = new WeakMap<Page, Activity>();
 export function watchPage(page: Page): Activity {
   const known = activity.get(page);
   if (known) return known;
-  const state: Activity = { inFlight: new Set(), started: 0, idle: [] };
+  const state: Activity = { inFlight: new Set(), idle: [] };
   const done = (request: Request): void => {
     state.inFlight.delete(request);
     if (state.inFlight.size === 0) for (const wake of state.idle.splice(0)) wake();
   };
   page.on("request", (request) => {
-    if (OPEN_BY_DESIGN.has(request.resourceType())) return;
+    if (request.resourceType() === OPEN_BY_DESIGN) return;
     state.inFlight.add(request);
-    state.started += 1;
   });
   page.on("requestfinished", done);
   page.on("requestfailed", done);
@@ -86,61 +84,92 @@ export function watchPage(page: Page): Activity {
   return state;
 }
 
-const PAGE_SIDE_ANIMATIONS_AND_FRAME_SOURCE = `async (capMs) => {
+const FINITE_ANIMATIONS_IN_PAGE = `(async () => {
   const finite = () =>
     document.getAnimations().filter((animation) => {
       const end = animation.effect && animation.effect.getComputedTiming().endTime;
       return (animation.playState === "running" || animation.playState === "pending") && typeof end === "number" && Number.isFinite(end);
     });
-  const work = (async () => {
-    for (let pending = finite(); pending.length > 0; pending = finite()) {
-      await Promise.allSettled(pending.map((animation) => animation.finished));
-    }
-    await new Promise((resolve) => requestAnimationFrame(() => resolve()));
-  })();
-  await Promise.race([work, new Promise((resolve) => setTimeout(resolve, capMs))]);
-}`;
+  for (let pending = finite(); pending.length > 0; pending = finite()) {
+    await Promise.allSettled(pending.map((animation) => animation.finished));
+  }
+})()`;
 
-export interface SettleOutcome {
-  expired: boolean;
-  pendingRequests: number;
+const ONE_PAINTED_FRAME_IN_PAGE = "new Promise((resolve) => requestAnimationFrame(() => resolve()))";
+
+export const CONTEXT_LOSSES_BEFORE_SETTLE_GIVES_UP = 3;
+
+export type SettleOutcome =
+  | { expired: false }
+  | { expired: true; capMs: number; cause: "requests"; pendingRequests: number }
+  | { expired: true; capMs: number; cause: "load" | "animations" | "frame" | "navigation" };
+
+export type ExpiredSettle = Extract<SettleOutcome, { expired: true }>;
+
+function expiryReason(outcome: ExpiredSettle): string {
+  switch (outcome.cause) {
+    case "requests":
+      return `${outcome.pendingRequests} request${outcome.pendingRequests === 1 ? "" : "s"} still in flight`;
+    case "load":
+      return "the page's load event still pending";
+    case "animations":
+      return "an animation still running";
+    case "frame":
+      return "no frame painted, as in a hidden tab";
+    case "navigation":
+      return `the page's context lost ${CONTEXT_LOSSES_BEFORE_SETTLE_GIVES_UP} times to navigations`;
+  }
 }
 
-export function describeSettleExpiry(outcome: SettleOutcome): string {
-  return `settle gave up after ${ACTION_TIMEOUT_MS} ms with ${outcome.pendingRequests} request${outcome.pendingRequests === 1 ? "" : "s"} still in flight, so the page may be half-settled`;
+export function describeSettleExpiry(outcome: ExpiredSettle): string {
+  return `settle gave up within its ${outcome.capMs} ms cap with ${expiryReason(outcome)}, so the page may be half-settled`;
 }
 
-export async function settle(page: Page): Promise<SettleOutcome> {
+const CAPPED = Symbol("capped");
+
+async function withinCap<T>(work: Promise<T>, ms: number): Promise<T | typeof CAPPED> {
+  let timer: NodeJS.Timeout | undefined;
+  const capped = new Promise<typeof CAPPED>((resolve) => {
+    timer = setTimeout(() => resolve(CAPPED), ms);
+  });
+  try {
+    return await Promise.race([work, capped]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function settle(page: Page, capMs: number = ACTION_TIMEOUT_MS): Promise<SettleOutcome> {
   const state = watchPage(page);
-  const deadline = Date.now() + ACTION_TIMEOUT_MS;
+  const deadline = Date.now() + capMs;
   const remaining = (): number => Math.max(deadline - Date.now(), 0);
-  let contextLostRounds = 0;
-  while (remaining() > 0 && !page.isClosed()) {
-    await page.waitForLoadState("load", { timeout: remaining() }).catch(() => {});
-    const startedBefore = state.started;
+  const waitInPage = (source: string): Promise<boolean | typeof CAPPED> => withinCap(page.evaluate(source).then(() => true, () => false), remaining());
+  let contextLosses = 0;
+  while (!page.isClosed()) {
+    const loaded = await withinCap(page.waitForLoadState("load").catch(() => undefined), remaining());
+    if (loaded === CAPPED) return { expired: true, capMs, cause: "load" };
     if (state.inFlight.size > 0) {
-      let timer: NodeJS.Timeout | undefined;
-      let wake: (() => void) | undefined;
-      const capped = new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, remaining());
-      });
+      let wake: () => void = () => undefined;
       const idle = new Promise<void>((resolve) => {
         wake = resolve;
         state.idle.push(resolve);
       });
-      await Promise.race([idle, capped]);
-      clearTimeout(timer);
-      const index = state.idle.indexOf(wake as () => void);
+      const drained = await withinCap(idle, remaining());
+      const index = state.idle.indexOf(wake);
       if (index >= 0) state.idle.splice(index, 1);
+      if (drained === CAPPED) return { expired: true, capMs, cause: "requests", pendingRequests: state.inFlight.size };
       continue;
     }
-    const evaluated = await page.evaluate(`(${PAGE_SIDE_ANIMATIONS_AND_FRAME_SOURCE})(${remaining()})`).then(() => true, () => false);
-    if (!evaluated) {
-      contextLostRounds += 1;
-      if (contextLostRounds >= 3) return { expired: false, pendingRequests: state.inFlight.size };
+    const animationsDone = await waitInPage(FINITE_ANIMATIONS_IN_PAGE);
+    if (animationsDone === CAPPED) return { expired: true, capMs, cause: "animations" };
+    const painted = animationsDone && (await waitInPage(ONE_PAINTED_FRAME_IN_PAGE));
+    if (painted === CAPPED) return { expired: true, capMs, cause: "frame" };
+    if (!painted) {
+      contextLosses += 1;
+      if (contextLosses >= CONTEXT_LOSSES_BEFORE_SETTLE_GIVES_UP) return { expired: true, capMs, cause: "navigation" };
       continue;
     }
-    if (state.inFlight.size === 0 && state.started === startedBefore) return { expired: false, pendingRequests: 0 };
+    if (state.inFlight.size === 0) return { expired: false };
   }
-  return { expired: !page.isClosed(), pendingRequests: state.inFlight.size };
+  return { expired: false };
 }

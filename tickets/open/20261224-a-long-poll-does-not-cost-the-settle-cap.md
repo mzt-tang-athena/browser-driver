@@ -12,8 +12,9 @@ depends: []
 `settle` in `src/actuator.ts` waits until no request is in flight. A
 page that keeps a long-lived `fetch` or XHR open, such as a long poll,
 holds one request in flight for good. Every step then waits the full 5 s
-cap, and the step result now says so: "settle gave up after 5000 ms".
-Only `eventsource` and `websocket` requests are excluded today.
+cap, and the step result now says so: "settle gave up within its 5000
+ms cap with 1 request still in flight". Only `eventsource` requests are
+excluded today; Playwright reports no request for a web socket.
 
 A run on such a page spends 5 s per step on a wait that can never end,
 and tells the model the page may be half-settled on every step.
