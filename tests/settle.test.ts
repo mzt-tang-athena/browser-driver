@@ -1,15 +1,21 @@
 import { readFileSync } from "node:fs";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ACTION_TIMEOUT_MS, describeSettleExpiry } from "../src/actuator.ts";
+import { CONTEXT_LOSSES_BEFORE_SETTLE_GIVES_UP } from "../src/actuator.ts";
 import { PlaywrightDriver } from "../src/driver/playwright.ts";
 
 const HELD_MS = 400;
 const RUNS = 20;
 const THROTTLE = 4;
 const OLD_FIXED_SLEEP_MS = 250;
+const SHORT_CAP_MS = 300;
+const STREAM_CAP_MS = 2000;
+const RENAVIGATING_CAP_MS = 3000;
 const ORIGIN = "http://fixture.test";
 const html = readFileSync(new URL("../fixtures/late-render.html", import.meta.url), "utf8");
+const renavigating =
+  "<!doctype html><title>Again</title><style>@keyframes pulse { to { opacity: 0.2; } } h1 { animation: pulse 2000ms linear; }</style>" +
+  '<h1>Again</h1><script>setTimeout(() => location.replace("/again"), 100);</script>';
 
 let browser: Browser;
 
@@ -21,8 +27,15 @@ afterAll(async () => {
   await browser.close();
 });
 
-async function openFixture(throttle: number): Promise<{ page: Page; driver: PlaywrightDriver }> {
+interface Fixture {
+  page: Page;
+  driver: PlaywrightDriver;
+  close: () => Promise<void>;
+}
+
+async function openFixture(throttle: number, options: { settleCapMs?: number; path?: string } = {}): Promise<Fixture> {
   const page = await browser.newPage();
+  const held: Array<() => void> = [];
   await page.route(`${ORIGIN}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/answer") {
@@ -30,28 +43,50 @@ async function openFixture(throttle: number): Promise<{ page: Page; driver: Play
       await route.fulfill({ contentType: "text/plain", body: "Answer arrived" });
       return;
     }
+    if (path === "/hang" || path === "/stream") {
+      await new Promise<void>((resolve) => held.push(resolve));
+      await route.abort().catch(() => {});
+      return;
+    }
     if (path === "/next") {
       await route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Next</title><h1>Next page arrived</h1>" });
       return;
     }
+    if (path === "/again") {
+      await route.fulfill({ contentType: "text/html", body: renavigating });
+      return;
+    }
+    if (path === "/stuck") {
+      await route.fulfill({ contentType: "text/html", body: '<!doctype html><title>Stuck</title><img src="/hang" alt="never loads">' });
+      return;
+    }
     await route.fulfill({ contentType: "text/html", body: html });
   });
-  await page.goto(`${ORIGIN}/`, { waitUntil: "load" });
+  await page.goto(`${ORIGIN}${options.path ?? "/"}`, { waitUntil: "load" });
   if (throttle > 1) {
     const session = await page.context().newCDPSession(page);
     await session.send("Emulation.setCPUThrottlingRate", { rate: throttle });
   }
-  return { page, driver: new PlaywrightDriver(page) };
+  const close = async (): Promise<void> => {
+    for (const release of held.splice(0)) release();
+    await page.close();
+  };
+  return { page, driver: new PlaywrightDriver(page, { settleCapMs: options.settleCapMs }), close };
 }
 
-async function clickAndRead(driver: PlaywrightDriver, name: string): Promise<{ changed: boolean; outline: string }> {
+async function click(driver: PlaywrightDriver, name: string): Promise<string> {
   const before = await driver.observe();
   const ref = before.elements.find((element) => element.name === name)?.ref as string;
   expect(ref).toBeTruthy();
   await driver.execute({ kind: "click", ref, role: "button", label: `click button "${name}"` });
+  return before.fingerprint;
+}
+
+async function clickAndRead(driver: PlaywrightDriver, name: string): Promise<{ changed: boolean; outline: string }> {
+  const fingerprint = await click(driver, name);
   await driver.settle();
   const after = await driver.observe();
-  return { changed: after.fingerprint !== before.fingerprint, outline: after.fullOutline };
+  return { changed: after.fingerprint !== fingerprint, outline: after.fullOutline };
 }
 
 const scenarios = [
@@ -64,53 +99,42 @@ describe("settle waits on the page's own signals, not a fixed sleep, when the ch
   for (const { label, button, expected } of scenarios) {
     describe(`with ${label}, CPU throttled ${THROTTLE}x`, () => {
       it.each(Array.from({ length: RUNS }, (_, index) => index + 1))("reads the change on run %i", async () => {
-        const { page, driver } = await openFixture(THROTTLE);
+        const { driver, close } = await openFixture(THROTTLE);
         try {
           const result = await clickAndRead(driver, button);
           expect(result.outline).toContain(expected);
           expect(result.changed).toBe(true);
         } finally {
-          await page.close();
+          await close();
         }
       });
     });
   }
 
-  it("reports an expired cap when a fetch never ends, and not when the page settles", async () => {
-    const { page, driver } = await openFixture(1);
-    const hung: Array<() => void> = [];
-    await page.unroute(`${ORIGIN}/**`);
-    await page.route(`${ORIGIN}/**`, async (route) => {
-      const path = new URL(route.request().url()).pathname;
-      if (path === "/hang") {
-        await new Promise<void>((resolve) => hung.push(resolve));
-        await route.abort().catch(() => {});
-        return;
-      }
-      await route.fulfill({ contentType: "text/html", body: html });
-    });
+  it("follows a navigation that starts while it waits on a transition", async () => {
+    const { driver, close } = await openFixture(1);
     try {
-      const calm = await driver.settle();
-      expect(calm).toEqual({ expired: false, pendingRequests: 0 });
-
-      const before = await driver.observe();
-      const ref = before.elements.find((element) => element.name === "Never answer")?.ref as string;
-      await driver.execute({ kind: "click", ref, role: "button", label: 'click button "Never answer"' });
-      const started = performance.now();
-      const outcome = await driver.settle();
-      const waited = performance.now() - started;
-
-      expect(outcome).toEqual({ expired: true, pendingRequests: 1 });
-      expect(waited).toBeGreaterThanOrEqual(ACTION_TIMEOUT_MS - 250);
-      expect(describeSettleExpiry(outcome)).toContain("settle gave up after 5000 ms with 1 request still in flight");
+      await click(driver, "Leave during fade");
+      expect(await driver.settle()).toEqual({ expired: false });
+      expect((await driver.observe()).fullOutline).toContain("Next page arrived");
     } finally {
-      for (const release of hung) release();
-      await page.close();
+      await close();
     }
-  }, ACTION_TIMEOUT_MS * 3);
+  });
+
+  it("does not wait on an event stream the page holds open", async () => {
+    const { driver, close } = await openFixture(1, { settleCapMs: STREAM_CAP_MS });
+    try {
+      await click(driver, "Open stream");
+      expect(await driver.settle()).toEqual({ expired: false });
+      expect((await driver.observe()).fullOutline).toContain("Stream opened");
+    } finally {
+      await close();
+    }
+  });
 
   it("settles a static page faster than the old quarter second", async () => {
-    const { page, driver } = await openFixture(1);
+    const { driver, close } = await openFixture(1);
     try {
       const samples: number[] = [];
       for (let run = 0; run < 10; run += 1) {
@@ -121,7 +145,65 @@ describe("settle waits on the page's own signals, not a fixed sleep, when the ch
       samples.sort((a, b) => a - b);
       expect(samples[Math.floor(samples.length / 2)]).toBeLessThan(OLD_FIXED_SLEEP_MS);
     } finally {
-      await page.close();
+      await close();
+    }
+  });
+});
+
+describe("settle names why its cap ran out", () => {
+  it("reports a fetch that never ends, after the full cap, and nothing when the page settles", async () => {
+    const { driver, close } = await openFixture(1, { settleCapMs: SHORT_CAP_MS });
+    try {
+      expect(await driver.settle()).toEqual({ expired: false });
+
+      await click(driver, "Never answer");
+      const started = performance.now();
+      const outcome = await driver.settle();
+      const waited = performance.now() - started;
+
+      expect(outcome).toEqual({ expired: true, capMs: SHORT_CAP_MS, cause: "requests", pendingRequests: 1 });
+      expect(waited).toBeGreaterThanOrEqual(SHORT_CAP_MS - 5);
+    } finally {
+      await close();
+    }
+  });
+
+  it("reports a page whose load event never fires", async () => {
+    const { driver, close } = await openFixture(1, { settleCapMs: SHORT_CAP_MS });
+    try {
+      await driver.execute({ kind: "goto", url: "/stuck", label: "go to /stuck" });
+      expect(await driver.settle()).toEqual({ expired: true, capMs: SHORT_CAP_MS, cause: "load" });
+    } finally {
+      await close();
+    }
+  });
+
+  it("reports a transition that outlasts the cap", async () => {
+    const { driver, close } = await openFixture(1, { settleCapMs: SHORT_CAP_MS });
+    try {
+      await click(driver, "Fade for eight seconds");
+      expect(await driver.settle()).toEqual({ expired: true, capMs: SHORT_CAP_MS, cause: "animations" });
+    } finally {
+      await close();
+    }
+  });
+
+  it("reports a page whose animation frames never come, as in a hidden tab", async () => {
+    const { page, driver, close } = await openFixture(1, { settleCapMs: SHORT_CAP_MS });
+    try {
+      await page.evaluate("window.requestAnimationFrame = () => 0");
+      expect(await driver.settle()).toEqual({ expired: true, capMs: SHORT_CAP_MS, cause: "frame" });
+    } finally {
+      await close();
+    }
+  });
+
+  it(`reports a page that loses its context ${CONTEXT_LOSSES_BEFORE_SETTLE_GIVES_UP} times to navigations`, async () => {
+    const { driver, close } = await openFixture(1, { settleCapMs: RENAVIGATING_CAP_MS, path: "/again" });
+    try {
+      expect(await driver.settle()).toEqual({ expired: true, capMs: RENAVIGATING_CAP_MS, cause: "navigation" });
+    } finally {
+      await close();
     }
   });
 });

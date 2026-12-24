@@ -6,6 +6,10 @@
     <style>
       #fade { opacity: 1; transition: opacity 400ms linear; }
       #fade.out { opacity: 0.2; }
+      #slow { opacity: 1; transition: opacity 8000ms linear; }
+      #slow.out { opacity: 0.2; }
+      #leaving { opacity: 1; transition: opacity 1000ms linear; }
+      #leaving.out { opacity: 0.2; }
     </style>
   </head>
   <body>
@@ -14,7 +18,12 @@
     <button id="fade-button">Fade out</button>
     <button id="leave">Leave after answer</button>
     <button id="hang">Never answer</button>
+    <button id="slow-button">Fade for eight seconds</button>
+    <button id="stream">Open stream</button>
+    <button id="leave-during-fade">Leave during fade</button>
     <p id="fade">Fade target</p>
+    <p id="slow">Slow fade target</p>
+    <p id="leaving">Leaving fade target</p>
     <p id="status" role="status"></p>
     <script>
       document.getElementById("fetch").addEventListener("click", async () => {
@@ -31,6 +40,19 @@
       });
       document.getElementById("fade-button").addEventListener("click", () => {
         document.getElementById("fade").classList.add("out");
+      });
+      document.getElementById("slow-button").addEventListener("click", () => {
+        document.getElementById("slow").classList.add("out");
+      });
+      document.getElementById("stream").addEventListener("click", () => {
+        new EventSource("/stream");
+        document.getElementById("status").textContent = "Stream opened";
+      });
+      document.getElementById("leave-during-fade").addEventListener("click", () => {
+        document.getElementById("leaving").classList.add("out");
+        setTimeout(() => {
+          location.href = "/next";
+        }, 300);
       });
       document.getElementById("fade").addEventListener("transitionend", () => {
         document.getElementById("status").textContent = "Fade finished";

@@ -26,7 +26,7 @@ export class FakeDriver implements Driver {
     this.current = this.transition(action, this.current);
   }
 
-  settleOutcome: SettleOutcome = { expired: false, pendingRequests: 0 };
+  settleOutcome: SettleOutcome = { expired: false };
 
   async settle(): Promise<SettleOutcome> {
     return this.settleOutcome;

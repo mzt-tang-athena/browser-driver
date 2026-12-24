@@ -112,14 +112,14 @@ describe("the done path", () => {
 describe("a settle that hit its cap", () => {
   it("names the expiry in the step's result and the history, and still reads the page", async () => {
     const driver = new FakeDriver(startPage, (action) => (action.kind === "click" ? donePage : startPage));
-    driver.settleOutcome = { expired: true, pendingRequests: 2 };
+    driver.settleOutcome = { expired: true, capMs: 5000, cause: "requests", pendingRequests: 2 };
     const reflex = new FakeReflex({ rules: [{ when: /latte ordered/i, done: 0.95 }, { pick: /order latte/i }] });
     const planner = new FakePlanner({ verify: () => ({ done: true, reason: "confirmed" }) });
     const { result, log } = await run(driver, reflex, planner);
 
     const first = log.records[0] as StepRecord;
     expect(first.result).toContain("page changed");
-    expect(first.result).toContain("settle gave up after 5000 ms with 2 requests still in flight");
+    expect(first.result).toContain("settle gave up within its 5000 ms cap with 2 requests still in flight");
     expect(result.outcome).toBe("done");
   });
 
