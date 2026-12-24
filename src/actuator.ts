@@ -57,7 +57,6 @@ export async function execute(page: Page, action: BrowserAction): Promise<void> 
   }
 }
 
-// Requests that stay open by design never end, so they are not a sign of work in flight.
 const OPEN_BY_DESIGN = new Set(["eventsource", "websocket"]);
 
 interface Activity {
@@ -68,7 +67,6 @@ interface Activity {
 
 const activity = new WeakMap<Page, Activity>();
 
-/** Starts counting the page's requests. Call it before the first action so a request the action starts is seen. */
 export function watchPage(page: Page): Activity {
   const known = activity.get(page);
   if (known) return known;
@@ -88,9 +86,7 @@ export function watchPage(page: Page): Activity {
   return state;
 }
 
-// Runs in the page, as source text because the repo's TypeScript has no DOM types.
-// Resolves once every finite animation has ended and one frame has painted.
-const ANIMATIONS_AND_FRAME = `async (capMs) => {
+const PAGE_SIDE_ANIMATIONS_AND_FRAME_SOURCE = `async (capMs) => {
   const finite = () =>
     document.getAnimations().filter((animation) => {
       const end = animation.effect && animation.effect.getComputedTiming().endTime;
@@ -105,16 +101,11 @@ const ANIMATIONS_AND_FRAME = `async (capMs) => {
   await Promise.race([work, new Promise((resolve) => setTimeout(resolve, capMs))]);
 }`;
 
-/**
- * Waits for the page to settle after an action: no request in flight, every finite
- * animation ended, and one frame painted. A round that sees a new request starts over.
- * The action timeout bounds the wait, so a request that never ends cannot hang a step.
- */
 export async function settle(page: Page): Promise<void> {
   const state = watchPage(page);
   const deadline = Date.now() + ACTION_TIMEOUT_MS;
   const remaining = (): number => Math.max(deadline - Date.now(), 0);
-  let evaluateFailures = 0;
+  let contextLostRounds = 0;
   while (remaining() > 0 && !page.isClosed()) {
     await page.waitForLoadState("load", { timeout: remaining() }).catch(() => {});
     const startedBefore = state.started;
@@ -134,11 +125,10 @@ export async function settle(page: Page): Promise<void> {
       if (index >= 0) state.idle.splice(index, 1);
       continue;
     }
-    // A navigation destroys the page's context mid-wait. Go round again to wait for the new document.
-    const evaluated = await page.evaluate(`(${ANIMATIONS_AND_FRAME})(${remaining()})`).then(() => true, () => false);
+    const evaluated = await page.evaluate(`(${PAGE_SIDE_ANIMATIONS_AND_FRAME_SOURCE})(${remaining()})`).then(() => true, () => false);
     if (!evaluated) {
-      evaluateFailures += 1;
-      if (evaluateFailures >= 3) return;
+      contextLostRounds += 1;
+      if (contextLostRounds >= 3) return;
       continue;
     }
     if (state.inFlight.size === 0 && state.started === startedBefore) return;

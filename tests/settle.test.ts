@@ -1,6 +1,3 @@
-// Settle must wait on the page's own signals. The fixture page renders its change
-// after a held fetch or a running transition, both longer than the old fixed sleep.
-
 import { readFileSync } from "node:fs";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -62,7 +59,7 @@ const scenarios = [
   { label: "a navigation after a held fetch", button: "Leave after answer", expected: "Next page arrived" },
 ];
 
-describe("settle", () => {
+describe("settle waits on the page's own signals, not a fixed sleep, when the change renders after a held fetch or running transition", () => {
   for (const { label, button, expected } of scenarios) {
     describe(`with ${label}, CPU throttled ${THROTTLE}x`, () => {
       it.each(Array.from({ length: RUNS }, (_, index) => index + 1))("reads the change on run %i", async () => {
