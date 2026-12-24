@@ -123,9 +123,11 @@ describe("settle waits on the page's own signals, not a fixed sleep, when the ch
   });
 
   it("does not wait on an event stream the page holds open", async () => {
-    const { driver, close } = await openFixture(1, { settleCapMs: STREAM_CAP_MS });
+    const { page, driver, close } = await openFixture(1, { settleCapMs: STREAM_CAP_MS });
     try {
+      const streamSeen = page.waitForRequest((request) => request.resourceType() === "eventsource");
       await click(driver, "Open stream");
+      await streamSeen;
       expect(await driver.settle()).toEqual({ expired: false });
       expect((await driver.observe()).fullOutline).toContain("Stream opened");
     } finally {
