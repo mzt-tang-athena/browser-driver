@@ -13,12 +13,17 @@
     <button id="fetch">Load answer</button>
     <button id="fade-button">Fade out</button>
     <button id="leave">Leave after answer</button>
+    <button id="hang">Never answer</button>
     <p id="fade">Fade target</p>
     <p id="status" role="status"></p>
     <script>
       document.getElementById("fetch").addEventListener("click", async () => {
         const response = await fetch("/answer");
         document.getElementById("status").textContent = await response.text();
+      });
+      document.getElementById("hang").addEventListener("click", async () => {
+        await fetch("/hang");
+        document.getElementById("status").textContent = "Hang answered";
       });
       document.getElementById("leave").addEventListener("click", async () => {
         await fetch("/answer");

@@ -1,6 +1,7 @@
 // A driver for loop tests: no browser. Tests script the page transition and
 // read back the actions the loop ran.
 
+import type { SettleOutcome } from "../../src/actuator.ts";
 import type { Driver } from "../../src/driver/driver.ts";
 import type { Action, DialogPolicy, Observation } from "../../src/types.ts";
 
@@ -25,8 +26,10 @@ export class FakeDriver implements Driver {
     this.current = this.transition(action, this.current);
   }
 
-  async settle(): Promise<void> {
-    // No browser to settle.
+  settleOutcome: SettleOutcome = { expired: false, pendingRequests: 0 };
+
+  async settle(): Promise<SettleOutcome> {
+    return this.settleOutcome;
   }
 
   setDialogPolicy(_policy: DialogPolicy | null): void {

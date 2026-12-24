@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ACTION_TIMEOUT_MS, describeSettleExpiry } from "../src/actuator.ts";
 import { PlaywrightDriver } from "../src/driver/playwright.ts";
 
 const HELD_MS = 400;
@@ -74,6 +75,39 @@ describe("settle waits on the page's own signals, not a fixed sleep, when the ch
       });
     });
   }
+
+  it("reports an expired cap when a fetch never ends, and not when the page settles", async () => {
+    const { page, driver } = await openFixture(1);
+    const hung: Array<() => void> = [];
+    await page.unroute(`${ORIGIN}/**`);
+    await page.route(`${ORIGIN}/**`, async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/hang") {
+        await new Promise<void>((resolve) => hung.push(resolve));
+        await route.abort().catch(() => {});
+        return;
+      }
+      await route.fulfill({ contentType: "text/html", body: html });
+    });
+    try {
+      const calm = await driver.settle();
+      expect(calm).toEqual({ expired: false, pendingRequests: 0 });
+
+      const before = await driver.observe();
+      const ref = before.elements.find((element) => element.name === "Never answer")?.ref as string;
+      await driver.execute({ kind: "click", ref, role: "button", label: 'click button "Never answer"' });
+      const started = performance.now();
+      const outcome = await driver.settle();
+      const waited = performance.now() - started;
+
+      expect(outcome).toEqual({ expired: true, pendingRequests: 1 });
+      expect(waited).toBeGreaterThanOrEqual(ACTION_TIMEOUT_MS - 250);
+      expect(describeSettleExpiry(outcome)).toContain("settle gave up after 5000 ms with 1 request still in flight");
+    } finally {
+      for (const release of hung) release();
+      await page.close();
+    }
+  }, ACTION_TIMEOUT_MS * 3);
 
   it("settles a static page faster than the old quarter second", async () => {
     const { page, driver } = await openFixture(1);

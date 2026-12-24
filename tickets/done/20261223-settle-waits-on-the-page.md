@@ -63,3 +63,14 @@ static page settles in about 50 ms. Limits: iframe animations are not
 counted, a hidden tab paints no frame so the cap ends that wait, and a
 long-lived fetch or XHR costs the full cap each step. A change a bare
 page timer makes later stays out of scope.
+
+Review follow-up: when the cap ran out with work pending, `settle`
+returned quietly and the loop read a half-settled page. It now returns
+`{ expired, pendingRequests }`. The loop appends "settle gave up after
+5000 ms with N requests still in flight" to the step's result, so the run
+report and the model's history show it, and the service does the same for
+a client action. An error would end a run over a page the loop can often
+still read, and the step log already carries dialog notes the same way.
+`tests/settle.test.ts` hangs a fetch outside the event stream exclusions
+and checks the expiry. The long-poll cost stays open as
+`20261224-a-long-poll-does-not-cost-the-settle-cap`.

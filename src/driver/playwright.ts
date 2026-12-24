@@ -2,7 +2,7 @@
 // It wraps the eyes and the actuator behind the Driver port.
 
 import type { Dialog, Page } from "playwright";
-import { execute, settle, watchPage } from "../actuator.ts";
+import { execute, settle, watchPage, type SettleOutcome } from "../actuator.ts";
 import { observe } from "../eyes.ts";
 import type { BrowserAction, DialogAnswer, DialogPolicy, DialogType, Observation, PageDialog } from "../types.ts";
 import type { Driver } from "./driver.ts";
@@ -27,7 +27,7 @@ export class PlaywrightDriver implements Driver {
     return execute(this.page, action);
   }
 
-  settle(): Promise<void> {
+  settle(): Promise<SettleOutcome> {
     return settle(this.page);
   }
 

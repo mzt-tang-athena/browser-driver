@@ -67,7 +67,10 @@ After each action the driver waits on the page's own state. It waits for
 the `load` state, then until no request is in flight and every finite
 animation has ended, then one painted frame. A request the wait sees
 start restarts it. The action timeout of five seconds bounds the whole
-wait, so a request that never ends cannot hang a step. Event streams and
+wait, so a request that never ends cannot hang a step. When the cap ends
+the wait with work still pending, the step result in the run log says
+"settle gave up after 5000 ms", and a client action's step event says the
+same, so a half-settled read is never silent. Event streams and
 web sockets stay open by design and do not count. Animations in
 iframes are not counted, and a page in a hidden tab paints no frame, so
 the cap ends that wait. A change that only a

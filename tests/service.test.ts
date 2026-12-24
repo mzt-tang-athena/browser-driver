@@ -247,7 +247,7 @@ describe("the driver service", () => {
         releaseNow();
         await gate;
       },
-      settle: async () => undefined,
+      settle: async () => ({ expired: false, pendingRequests: 0 }),
       setDialogPolicy: () => undefined,
     };
     const { post, get } = await start({
@@ -310,7 +310,7 @@ describe("the driver service", () => {
         releaseNow();
         await gate;
       },
-      settle: async () => undefined,
+      settle: async () => ({ expired: false, pendingRequests: 0 }),
       setDialogPolicy: () => undefined,
     };
     const { post, get } = await start({

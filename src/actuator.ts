@@ -101,7 +101,16 @@ const PAGE_SIDE_ANIMATIONS_AND_FRAME_SOURCE = `async (capMs) => {
   await Promise.race([work, new Promise((resolve) => setTimeout(resolve, capMs))]);
 }`;
 
-export async function settle(page: Page): Promise<void> {
+export interface SettleOutcome {
+  expired: boolean;
+  pendingRequests: number;
+}
+
+export function describeSettleExpiry(outcome: SettleOutcome): string {
+  return `settle gave up after ${ACTION_TIMEOUT_MS} ms with ${outcome.pendingRequests} request${outcome.pendingRequests === 1 ? "" : "s"} still in flight, so the page may be half-settled`;
+}
+
+export async function settle(page: Page): Promise<SettleOutcome> {
   const state = watchPage(page);
   const deadline = Date.now() + ACTION_TIMEOUT_MS;
   const remaining = (): number => Math.max(deadline - Date.now(), 0);
@@ -128,9 +137,10 @@ export async function settle(page: Page): Promise<void> {
     const evaluated = await page.evaluate(`(${PAGE_SIDE_ANIMATIONS_AND_FRAME_SOURCE})(${remaining()})`).then(() => true, () => false);
     if (!evaluated) {
       contextLostRounds += 1;
-      if (contextLostRounds >= 3) return;
+      if (contextLostRounds >= 3) return { expired: false, pendingRequests: state.inFlight.size };
       continue;
     }
-    if (state.inFlight.size === 0 && state.started === startedBefore) return;
+    if (state.inFlight.size === 0 && state.started === startedBefore) return { expired: false, pendingRequests: 0 };
   }
+  return { expired: !page.isClosed(), pendingRequests: state.inFlight.size };
 }
