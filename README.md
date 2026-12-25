@@ -64,7 +64,8 @@ npm test
 npm run eval
 ```
 
-- `npm test` runs the unit and browser tests.
+- `npm test` runs the unit and browser tests, one file at a time. Browser files
+  that run side by side slow each other's launches past the 5 s test default.
 - `npm run eval` runs seven goal scenarios in a real browser with scripted
   models. The run is deterministic and runs in CI. Add `--live` to use the
   real models for a manual check, as [the evals readme](evals/README.md)

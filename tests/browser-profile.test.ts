@@ -64,5 +64,5 @@ describe("persistent profiles", () => {
     } finally {
       await second.close();
     }
-  }, 30_000);
+  });
 });

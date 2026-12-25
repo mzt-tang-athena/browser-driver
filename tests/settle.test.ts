@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CONTEXT_LOSSES_BEFORE_SETTLE_GIVES_UP } from "../src/actuator.ts";
 import { PlaywrightDriver } from "../src/driver/playwright.ts";
 
-const HELD_MS = 400;
+const FRAMES_BEFORE_ANSWER = 3;
 const RUNS = 20;
 const THROTTLE = 4;
 const OLD_FIXED_SLEEP_MS = 250;
@@ -30,16 +30,21 @@ afterAll(async () => {
 interface Fixture {
   page: Page;
   driver: PlaywrightDriver;
+  answer: () => void;
   close: () => Promise<void>;
 }
 
 async function openFixture(throttle: number, options: { settleCapMs?: number; path?: string } = {}): Promise<Fixture> {
   const page = await browser.newPage();
   const held: Array<() => void> = [];
+  let answer: () => void = () => undefined;
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
   await page.route(`${ORIGIN}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/answer") {
-      await new Promise((resolve) => setTimeout(resolve, HELD_MS));
+      await answered;
       await route.fulfill({ contentType: "text/plain", body: "Answer arrived" });
       return;
     }
@@ -71,7 +76,7 @@ async function openFixture(throttle: number, options: { settleCapMs?: number; pa
     for (const release of held.splice(0)) release();
     await page.close();
   };
-  return { page, driver: new PlaywrightDriver(page, { settleCapMs: options.settleCapMs }), close };
+  return { page, driver: new PlaywrightDriver(page, { settleCapMs: options.settleCapMs }), answer, close };
 }
 
 async function click(driver: PlaywrightDriver, name: string): Promise<string> {
@@ -82,30 +87,44 @@ async function click(driver: PlaywrightDriver, name: string): Promise<string> {
   return before.fingerprint;
 }
 
-async function clickAndRead(driver: PlaywrightDriver, name: string): Promise<{ changed: boolean; outline: string }> {
+const framesInPage = (count: number): string =>
+  `new Promise((resolve) => { let left = ${count}; const next = () => (left-- ? requestAnimationFrame(next) : resolve()); next(); })`;
+
+async function clickAndRead(
+  { page, driver, answer }: Fixture,
+  name: string,
+): Promise<{ returnedBeforeAnswer: boolean; changed: boolean; outline: string }> {
   const fingerprint = await click(driver, name);
-  await driver.settle();
+  let returned = false;
+  const settled = driver.settle().then(() => {
+    returned = true;
+  });
+  await page.evaluate(framesInPage(FRAMES_BEFORE_ANSWER));
+  const returnedBeforeAnswer = returned;
+  answer();
+  await settled;
   const after = await driver.observe();
-  return { changed: after.fingerprint !== fingerprint, outline: after.fullOutline };
+  return { returnedBeforeAnswer, changed: after.fingerprint !== fingerprint, outline: after.fullOutline };
 }
 
 const scenarios = [
-  { label: "a fetch the route holds", button: "Load answer", expected: "Answer arrived" },
-  { label: "a transition that ends later", button: "Fade out", expected: "Fade finished" },
-  { label: "a navigation after a held fetch", button: "Leave after answer", expected: "Next page arrived" },
+  { label: "a fetch the route holds", button: "Load answer", expected: "Answer arrived", holdsAnswer: true },
+  { label: "a transition that ends later", button: "Fade out", expected: "Fade finished", holdsAnswer: false },
+  { label: "a navigation after a held fetch", button: "Leave after answer", expected: "Next page arrived", holdsAnswer: true },
 ];
 
 describe("settle waits on the page's own signals, not a fixed sleep, when the change renders after a held fetch or running transition", () => {
-  for (const { label, button, expected } of scenarios) {
+  for (const { label, button, expected, holdsAnswer } of scenarios) {
     describe(`with ${label}, CPU throttled ${THROTTLE}x`, () => {
       it.each(Array.from({ length: RUNS }, (_, index) => index + 1))("reads the change on run %i", async () => {
-        const { driver, close } = await openFixture(THROTTLE);
+        const fixture = await openFixture(THROTTLE);
         try {
-          const result = await clickAndRead(driver, button);
+          const result = await clickAndRead(fixture, button);
+          if (holdsAnswer) expect(result.returnedBeforeAnswer).toBe(false);
           expect(result.outline).toContain(expected);
           expect(result.changed).toBe(true);
         } finally {
-          await close();
+          await fixture.close();
         }
       });
     });
