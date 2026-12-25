@@ -2,6 +2,7 @@
 // Ported from the work repo (lib/agent.mjs takeStep, act, record),
 // with the work repo escalation constants from src/limits.ts.
 
+import { describeSettleExpiry } from "./actuator.ts";
 import type { Driver } from "./driver/driver.ts";
 import { CONFIDENCE_THRESHOLD, DONE_PROBABILITY, IDLE_ANSWERS_PAUSE, MAX_STEPS, REPEAT_ESCALATE, REPEAT_PAUSE, REPEAT_WINDOW, STUCK_ESCALATE, STUCK_PAUSE, VERIFY_COOLDOWN_STEPS } from "./limits.ts";
 import { buildState, describeDialogs } from "./state.ts";
@@ -509,7 +510,7 @@ export class ReflexLoop {
     } catch (error) {
       failure = firstLine(error instanceof Error ? error.message : String(error));
     }
-    await this.options.driver.settle();
+    const settled = await this.options.driver.settle();
     const after = await this.options.driver.observe();
     this.inFlight = null;
     this.pendingDialogs.push(...after.dialogs);
@@ -551,7 +552,7 @@ export class ReflexLoop {
       options: decision?.options ?? [],
       action,
       text,
-      result,
+      result: settled.expired ? `${result}; ${describeSettleExpiry(settled)}` : result,
       pageAfter: { url: after.url, title: after.title, outline: after.outline },
       ms: Date.now() - started,
     });

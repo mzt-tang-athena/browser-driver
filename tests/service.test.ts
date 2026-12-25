@@ -70,7 +70,7 @@ async function start(options: {
     },
     createModels: () => options.models ?? doneModels(),
     notifier: options.notifier ?? null,
-    approvalTimeoutMs: options.approvalTimeoutMs ?? 1000,
+    approvalTimeoutMs: options.approvalTimeoutMs ?? 300_000,
     maxRuns: options.maxRuns,
   });
   managers.push(manager);
@@ -97,18 +97,35 @@ async function start(options: {
   };
 }
 
-async function until<T>(check: () => Promise<T | null>, timeoutMs = 3000): Promise<T> {
-  const started = Date.now();
+type Get = (path: string) => Promise<{ status: number; json: any }>;
+
+async function eventOf(get: Get, id: string, type: string): Promise<{ type: string; data: any }> {
+  let after = 0;
   for (;;) {
-    const value = await check();
-    if (value !== null) return value;
-    if (Date.now() - started > timeoutMs) throw new Error("the condition did not become true in time");
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    const page = await get(`/runs/${id}/events?after=${after}&follow=1&timeout=60000`);
+    const found = page.json.events.find((event: { type: string }) => event.type === type);
+    if (found) return found;
+    after = page.json.next;
   }
+}
+
+async function runView(get: Get, id: string): Promise<any> {
+  return (await get(`/runs/${id}`)).json.run;
+}
+
+async function finishedRun(get: Get, id: string): Promise<any> {
+  await eventOf(get, id, "run.finished");
+  return runView(get, id);
+}
+
+async function askedRun(get: Get, id: string): Promise<any> {
+  await eventOf(get, id, "approval.needed");
+  return runView(get, id);
 }
 
 afterEach(async () => {
   for (const server of servers.splice(0)) {
+    server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
   for (const manager of managers.splice(0)) await manager.closeAll();
@@ -130,10 +147,7 @@ describe("the driver service", () => {
     expect(created.json.run.status).toBe("running");
 
     const id = created.json.run.id as string;
-    const finished = await until(async () => {
-      const page = await get(`/runs/${id}/events?after=0&follow=1&timeout=2`);
-      return page.json.events.find((event: { type: string }) => event.type === "run.finished") ?? null;
-    });
+    const finished = await eventOf(get, id, "run.finished");
     expect(finished.data.outcome).toBe("done");
 
     const run = await get(`/runs/${id}`);
@@ -172,10 +186,7 @@ describe("the driver service", () => {
 
     const created = await post("/runs", { goal: "Place an order" });
     const id = created.json.run.id as string;
-    const waiting = await until(async () => {
-      const run = await get(`/runs/${id}`);
-      return run.json.run.status === "waiting-approval" ? run.json.run : null;
-    });
+    const waiting = await askedRun(get, id);
     expect(waiting.status).toBe("waiting-approval");
     expect(asked[0]).toContain("Place order");
 
@@ -187,10 +198,7 @@ describe("the driver service", () => {
     const approved = await post(`/runs/${id}/approve`, { approved: true });
     expect(approved.status).toBe(200);
 
-    const finished = await until(async () => {
-      const run = await get(`/runs/${id}`);
-      return run.json.run.status === "done" ? run.json.run : null;
-    });
+    const finished = await finishedRun(get, id);
     expect(finished.outcome).toBe("done");
   });
 
@@ -204,13 +212,11 @@ describe("the driver service", () => {
     });
     const created = await post("/runs", { goal: "Place an order" });
     const id = created.json.run.id as string;
-    await until(async () => ((await get(`/runs/${id}`)).json.run.status === "waiting-approval" ? true : null));
+    await askedRun(get, id);
 
     await post(`/runs/${id}/approve`, { approved: false });
-    const finished = await until(async () => {
-      const run = await get(`/runs/${id}`);
-      return run.json.run.status === "blocked" ? run.json.run : null;
-    });
+    const finished = await finishedRun(get, id);
+    expect(finished.status).toBe("blocked");
     expect(finished.reason).toContain("denied");
   });
 
@@ -225,10 +231,8 @@ describe("the driver service", () => {
     });
     const created = await post("/runs", { goal: "Place an order" });
     const id = created.json.run.id as string;
-    const finished = await until(async () => {
-      const run = await get(`/runs/${id}`);
-      return run.json.run.status === "blocked" ? run.json.run : null;
-    });
+    const finished = await finishedRun(get, id);
+    expect(finished.status).toBe("blocked");
     expect(finished.reason).toContain("timed out");
   });
 
@@ -243,7 +247,7 @@ describe("the driver service", () => {
         releaseNow();
         await gate;
       },
-      settle: async () => undefined,
+      settle: async () => ({ expired: false }),
       setDialogPolicy: () => undefined,
     };
     const { post, get } = await start({
@@ -261,10 +265,8 @@ describe("the driver service", () => {
     expect(stopped.status).toBe(200);
     release();
 
-    const finished = await until(async () => {
-      const run = await get(`/runs/${id}`);
-      return run.json.run.status === "paused" ? run.json.run : null;
-    });
+    const finished = await finishedRun(get, id);
+    expect(finished.status).toBe("paused");
     expect(finished.reason).toContain("Stopped by the client");
   });
 
@@ -279,7 +281,7 @@ describe("the driver service", () => {
     });
     const created = await post("/runs", { goal: "Order a latte" });
     const id = created.json.run.id as string;
-    await until(async () => ((await get(`/runs/${id}`)).json.run.status === "needs-human-input" ? true : null));
+    expect((await finishedRun(get, id)).status).toBe("needs-human-input");
 
     const seen = await get(`/runs/${id}/observe`);
     expect(seen.status).toBe(200);
@@ -297,13 +299,39 @@ describe("the driver service", () => {
     expect(closed.status).toBe(409);
   });
 
+  it("names an expired settle in a client action's step event", async () => {
+    const driver = new FakeDriver(startPage, () => donePage);
+    const { post, get } = await start({
+      driver: () => driver,
+      models: {
+        reflex: new FakeReflex({}),
+        planner: new FakePlanner({ decide: () => ({ kind: "human-input", ask: "Please log in." }) }),
+      },
+    });
+    const created = await post("/runs", { goal: "Order a latte" });
+    const id = created.json.run.id as string;
+    expect((await finishedRun(get, id)).status).toBe("needs-human-input");
+
+    driver.settleOutcome = { expired: true, capMs: 5000, cause: "requests", pendingRequests: 1 };
+    await post(`/runs/${id}/act`, { action: { kind: "click", ref: "e4", label: 'click button "Order latte"' } });
+    const events = await get(`/runs/${id}/events?after=0`);
+    const step = events.json.events.find((event: { type: string; data: { source?: string } }) => event.type === "step" && event.data.source === "client");
+    expect(step.data.result).toBe("now on /test; settle gave up within its 5000 ms cap with 1 request still in flight, so the page may be half-settled");
+    await post(`/runs/${id}/stop`);
+  });
+
   it("refuses to touch the browser while the loop runs", async () => {
     let release: () => void = () => undefined;
+    let releaseNow: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => (release = resolve));
+    const atGate = new Promise<void>((resolve) => (releaseNow = resolve));
     const driver: Driver = {
       observe: async () => startPage,
-      execute: async () => gate,
-      settle: async () => undefined,
+      execute: async () => {
+        releaseNow();
+        await gate;
+      },
+      settle: async () => ({ expired: false }),
       setDialogPolicy: () => undefined,
     };
     const { post, get } = await start({
@@ -312,17 +340,18 @@ describe("the driver service", () => {
     });
     const created = await post("/runs", { goal: "Order a latte" });
     const id = created.json.run.id as string;
-    await until(async () => ((await get(`/runs/${id}/observe`)).status === 409 ? true : null));
+    await atGate;
+    expect((await get(`/runs/${id}/observe`)).status).toBe(409);
     await post(`/runs/${id}/stop`);
     release();
-    await until(async () => ((await get(`/runs/${id}`)).json.run.status === "paused" ? true : null));
+    expect((await finishedRun(get, id)).status).toBe("paused");
   });
 
   it("evicts the oldest finished run when it holds too many", async () => {
     const { post, get } = await start({ maxRuns: 1 });
     const first = await post("/runs", { goal: "Order a latte" });
     const firstId = first.json.run.id as string;
-    await until(async () => ((await get(`/runs/${firstId}`)).json.run.status === "done" ? true : null));
+    expect((await finishedRun(get, firstId)).status).toBe("done");
 
     const second = await post("/runs", { goal: "Order a latte" });
     expect((await get(`/runs/${firstId}`)).status).toBe(404);

@@ -3,6 +3,7 @@
 // Nothing is persisted. A run lives as long as the service process.
 
 import { randomUUID } from "node:crypto";
+import { describeSettleExpiry } from "../actuator.ts";
 import { ReflexLoop } from "../loop.ts";
 import type { Driver } from "../driver/driver.ts";
 import type { ApprovalRequest, BrowserAction, Observation, Outcome, Planner, ReflexProvider, RunStats, StepRecord } from "../types.ts";
@@ -310,7 +311,7 @@ export class RunManager {
     try {
       const driver = run.driver as Driver;
       await driver.execute(action);
-      await driver.settle();
+      const settled = await driver.settle();
       const observation = await driver.observe();
       run.currentUrl = observation.url;
       run.manualStep += 1;
@@ -325,7 +326,7 @@ export class RunManager {
           probability: null,
           action,
           text,
-          result: `now on ${observation.path}`,
+          result: settled.expired ? `now on ${observation.path}; ${describeSettleExpiry(settled)}` : `now on ${observation.path}`,
           url: observation.url,
           ms: 0,
           costUsd: null,

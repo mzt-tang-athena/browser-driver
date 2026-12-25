@@ -61,6 +61,30 @@ or prompt asks the gate first, and a denial dismisses the dialog.
 [The dialog ADR](../adr/20261208-driver-answers-native-dialogs.md) has the
 details.
 
+## Settling after an action
+
+After each action the driver waits on the page's own state. It waits for
+the `load` state and for no request in flight. Then it waits for every
+finite animation to end, then one painted frame. A request still in
+flight at the end restarts the wait. A cap bounds the whole wait, so a
+request that never ends cannot hang a step. The cap is the action
+timeout of five seconds unless the driver gets a `settleCapMs`. Node
+holds the deadline, not the page, and a hidden tab that runs no timers
+cannot stretch it.
+
+When the cap runs out, settle names what it still waited on. That is
+requests in flight, the `load` event, a running animation, or a painted
+frame. A hidden tab paints no frame. After three lost page contexts,
+settle stops and says the page kept navigating. The step result in the
+run log gives that reason. One reads "settle gave up within its 5000 ms
+cap with 1 request still in flight". A client action's step event says
+the same, so a half-settled read is never silent.
+
+Event streams stay open by design and do not count. Playwright reports
+no request for a web socket, so those never count either. Animations in
+iframes are not counted. A change that only a bare page timer makes has
+no signal to wait on. A step can still read it late.
+
 ## Related repos
 
 - `mzt-tang-athena/contracts` holds shared schemas, one package per
