@@ -30,10 +30,11 @@ allowlist either one. Find why the profile test would need more than the
 
 ## Outcome
 
-The profile test never needed more than the default. The `30_000` arrived
-with the service in ticket 0003 and covered no measured slowness. It took
-0.6 to 2.9 s on the laptop, idle and under 6 busy loops, and 0.4 to 1.8 s in
-recent CI runs. The number is deleted.
+The `30_000` is deleted. Alone, the profile test takes under 1.5 s. In the
+full suite it shared the disk with four other browser test files, and under a
+6-process `fsync` load it hit the 5 s default in 1 of 5 runs. Test files now
+run one at a time (`fileParallelism: false`). Under the same load it took 0.6
+to 1.6 s, and the suite took 30 to 38 s instead of 24 to 27 s.
 
 The `/answer` route now waits for the test to release it. The test calls
 `settle`, lets the page paint 3 frames and then releases, so the request is
