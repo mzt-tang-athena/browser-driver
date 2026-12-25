@@ -90,29 +90,37 @@ async function click(driver: PlaywrightDriver, name: string): Promise<string> {
 const framesInPage = (count: number): string =>
   `new Promise((resolve) => { let left = ${count}; const next = () => (left-- ? requestAnimationFrame(next) : resolve()); next(); })`;
 
-async function clickAndRead({ page, driver, answer }: Fixture, name: string): Promise<{ changed: boolean; outline: string }> {
+async function clickAndRead(
+  { page, driver, answer }: Fixture,
+  name: string,
+): Promise<{ returnedBeforeAnswer: boolean; changed: boolean; outline: string }> {
   const fingerprint = await click(driver, name);
-  const settled = driver.settle();
+  let returned = false;
+  const settled = driver.settle().then(() => {
+    returned = true;
+  });
   await page.evaluate(framesInPage(FRAMES_BEFORE_ANSWER));
+  const returnedBeforeAnswer = returned;
   answer();
   await settled;
   const after = await driver.observe();
-  return { changed: after.fingerprint !== fingerprint, outline: after.fullOutline };
+  return { returnedBeforeAnswer, changed: after.fingerprint !== fingerprint, outline: after.fullOutline };
 }
 
 const scenarios = [
-  { label: "a fetch the route holds", button: "Load answer", expected: "Answer arrived" },
-  { label: "a transition that ends later", button: "Fade out", expected: "Fade finished" },
-  { label: "a navigation after a held fetch", button: "Leave after answer", expected: "Next page arrived" },
+  { label: "a fetch the route holds", button: "Load answer", expected: "Answer arrived", holdsAnswer: true },
+  { label: "a transition that ends later", button: "Fade out", expected: "Fade finished", holdsAnswer: false },
+  { label: "a navigation after a held fetch", button: "Leave after answer", expected: "Next page arrived", holdsAnswer: true },
 ];
 
 describe("settle waits on the page's own signals, not a fixed sleep, when the change renders after a held fetch or running transition", () => {
-  for (const { label, button, expected } of scenarios) {
+  for (const { label, button, expected, holdsAnswer } of scenarios) {
     describe(`with ${label}, CPU throttled ${THROTTLE}x`, () => {
       it.each(Array.from({ length: RUNS }, (_, index) => index + 1))("reads the change on run %i", async () => {
         const fixture = await openFixture(THROTTLE);
         try {
           const result = await clickAndRead(fixture, button);
+          if (holdsAnswer) expect(result.returnedBeforeAnswer).toBe(false);
           expect(result.outline).toContain(expected);
           expect(result.changed).toBe(true);
         } finally {
