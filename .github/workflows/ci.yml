@@ -18,6 +18,8 @@ jobs:
         run: scripts/check-tickets.sh
       - name: Check the docs layout
         run: make check-doc-layout test-check-doc-layout
+      - name: Test the worktree setup
+        run: make test-worktree-setup
       - uses: actions/setup-node@v4
         with:
           node-version: 24

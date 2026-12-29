@@ -1,13 +1,13 @@
 include template.mk
 
-.PHONY: lint lint-docs ci deps browsers ensure-vale sync-styles typecheck test eval hooks
+.PHONY: lint lint-docs ci deps browsers ensure-vale sync-styles typecheck test eval hooks test-worktree-setup
 
 lint: sync-styles lint-docs
 
 lint-docs:
 	vale $(DOCS_MD) evals/README.md
 
-ci: check-secrets check-records check-doc-layout test-check-doc-layout test-check-records deps \
+ci: check-secrets check-records check-doc-layout test-check-doc-layout test-check-records test-worktree-setup deps \
 	browsers typecheck test eval ensure-vale sync-packages sync-styles lint-docs
 
 deps:
@@ -35,3 +35,6 @@ sync-styles:
 hooks:
 	@git config --local core.hooksPath hooks
 	@echo "hooks: core.hooksPath set to hooks"
+
+test-worktree-setup:
+	@bash scripts/test-worktree-setup.sh

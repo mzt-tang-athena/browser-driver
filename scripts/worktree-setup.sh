@@ -11,7 +11,7 @@ if [ "$git_dir" = "$common_dir" ]; then
     exit 0
 fi
 
-main_path="$(git worktree list --porcelain | awk '/^worktree / {print $2; exit}')"
+main_path="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
 worktree_path="$(pwd -P)"
 worktree_name="$(basename "$worktree_path")"
 
